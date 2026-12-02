@@ -1,8 +1,12 @@
 import copy
 import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
+import pandas as pd
 
 from ai_email_security.config import SETTINGS
 from ai_email_security.text_features import prepare_text
@@ -11,9 +15,112 @@ from ai_email_security.tfidf_features import (
     restore_vectorizer,
     vectorizer_state,
 )
+from ai_email_security.artifacts import sha256_file
+from ai_email_security.xgboost_artifact import read_bundle
+from ai_email_security.xgboost_features import predict_feature_scores
+from prepare_data import text_digest
+from train_xgboost import run_training
+
+
+def fixture(texts, labels):
+    digests = [text_digest(text) for text in texts]
+    return pd.DataFrame(
+        {
+            "text": texts,
+            "label": labels,
+            "digest": digests,
+            "group": digests,
+            "source": "technical_fixture",
+            "category": "toy",
+            "language": "en",
+            "data_origin": "fixture",
+        }
+    )
 
 
 class TfidfTests(unittest.TestCase):
+    def test_training_uses_explicit_approved_splits_and_native_serialization(self):
+        parts = {
+            "train": fixture(
+                [
+                    "blue circle",
+                    "orange square",
+                    "blue paper",
+                    "orange paper",
+                    "blue shape",
+                    "orange shape",
+                ],
+                [0, 1, 0, 1, 0, 1],
+            ),
+            "validation": fixture(
+                ["blue circle drawing", "orange square drawing"], [0, 1]
+            ),
+        }
+        manifest = {
+            "source_sha256": "fixture",
+            "splits": {"train": {"sha256": "technical"}},
+        }
+        settings = {
+            **SETTINGS["xgboost"],
+            "training": {
+                "max_depths": [2, 3],
+                "n_estimators": 4,
+                "learning_rate": 0.1,
+                "cpu_threads": 1,
+            },
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            models = root / "models"
+            models.mkdir()
+            pointer = models / "current.json"
+            pointer.write_text('{"bundle":"previous"}')
+            original = pointer.read_bytes()
+            (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with (
+                patch.dict(SETTINGS, {"xgboost": settings}),
+                patch(
+                    "train_xgboost.approved_training_manifest", return_value=manifest
+                ),
+                patch(
+                    "train_xgboost.load_training_split",
+                    side_effect=lambda folder, manifest, name: parts[name],
+                ) as splits,
+                patch("train_xgboost.project_path", side_effect=lambda key: root / key),
+                patch(
+                    "train_xgboost.git_state",
+                    return_value={"commit": "fixture", "dirty": False},
+                ),
+            ):
+                output = run_training(root, 42)
+                self.assertEqual(
+                    [call.args[2] for call in splits.call_args_list],
+                    ["train", "validation"],
+                )
+                selection = json.loads(
+                    (output / "selection.json").read_text(encoding="utf-8")
+                )
+                bundle_id = selection["selected_model"]
+                bundle = models / "xgboost" / bundle_id
+                self.assertEqual(
+                    selection["metadata_sha256"], sha256_file(bundle / "metadata.json")
+                )
+                model, vectorizer, metadata = read_bundle(
+                    bundle, bundle_id, selection["metadata_sha256"]
+                )
+                self.assertEqual(metadata["model_id"], bundle_id)
+                self.assertNotIn("drawing", vectorizer.vocabulary_)
+                scores, counts = predict_feature_scores(
+                    model, vectorizer.transform(["blue circle drawing", "unseenword"])
+                )
+                self.assertTrue(np.isfinite(scores[0]))
+                self.assertTrue(np.isnan(scores[1]))
+                self.assertEqual(counts[1], 0)
+                self.assertEqual(pointer.read_bytes(), original)
+                self.assertFalse((models / "xgboost" / "current.json").exists())
+                with self.assertRaises(ValueError):
+                    read_bundle(bundle, bundle_id, "incorrect")
+
     def test_feature_fit_uses_only_training_and_preserves_polish(self):
         training = [
             prepare_text("Żółć", "Niebieskie koło"),

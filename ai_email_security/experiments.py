@@ -220,6 +220,8 @@ def library_versions():
         "scipy",
         "scikit-learn",
         "streamlit",
+        "xgboost-cpu",
+        "py3langid",
     ):
         try:
             versions[name] = version(name)

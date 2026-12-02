@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 import sys
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
@@ -16,6 +15,7 @@ import numpy as np
 import tensorflow as tf
 
 from ai_email_security.config import SETTINGS, project_path
+from ai_email_security.artifacts import identifier, write_json, write_rows
 from ai_email_security.evaluation import choose_thresholds, warning_quality
 from ai_email_security.experiment_metrics import constrained_thresholds
 from ai_email_security.experiments import git_state, library_versions
@@ -47,14 +47,6 @@ from prepare_corpus import (
 ARCHITECTURES = ("average", "conv1d")
 FREEZE_SCHEMA = "keras-abc-v1"
 PROFILE_FREEZE_SCHEMA = "keras-profile-v1"
-
-
-def identifier():
-    return (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "-"
-        + uuid.uuid4().hex[:8]
-    )
 
 
 def dataset(frame, batch_size, shuffle=False, seed=None):
@@ -134,17 +126,6 @@ def fit_classifier(
     if not all(np.isfinite(values).all() for values in history.values()):
         raise ValueError("Nonfinite training history")
     return model, history, perf_counter() - started
-
-
-def write_json(path, value):
-    with path.open("x", encoding="utf-8") as stream:
-        json.dump(value, stream, indent=2, ensure_ascii=False, allow_nan=False)
-
-
-def write_rows(path, rows):
-    with path.open("x", encoding="utf-8") as stream:
-        for row in rows:
-            stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
 
 
 def save_candidate(model, metadata, sample_texts, folder):

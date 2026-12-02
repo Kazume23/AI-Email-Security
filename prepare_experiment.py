@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +7,7 @@ from uuid import uuid4
 import pandas as pd
 
 from ai_email_security.config import SETTINGS, project_path
+from ai_email_security.artifacts import read_json, sha256_file
 from ai_email_security.text_features import PREPROCESSING_VERSION, prepare_text
 from build_corpus import template_groups
 from prepare_data import grouped_folds, text_digest
@@ -26,15 +26,6 @@ FIELDS = (
     "origin",
 )
 HISTORICAL = ("history", "legacy_train")
-
-
-def sha256_file(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def verify_file(path, expected):

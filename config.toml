@@ -12,12 +12,21 @@ bundle = "current"
 
 [xgboost]
 bundle = "current"
+artifact_bytes = 67108864
+vectorizer_bytes = 16777216
+metadata_bytes = 2097152
 
 [xgboost.features]
 max_features = 20000
 min_df = 1
 ngram_max = 2
 sublinear_tf = true
+
+[xgboost.training]
+max_depths = [4, 6]
+n_estimators = 150
+learning_rate = 0.1
+cpu_threads = 4
 
 [language]
 minimum_words = 4
