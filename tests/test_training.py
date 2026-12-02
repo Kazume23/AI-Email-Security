@@ -147,6 +147,21 @@ class TrainingTests(unittest.TestCase):
                     ),
                     1,
                 )
+                selection_path = output / "selection.json"
+                modified = {
+                    **selection,
+                    "selected_model": next(
+                        model["model_id"]
+                        for model in selection["models"]
+                        if model["model_id"] != selection["selected_model"]
+                    ),
+                }
+                selection_path.write_text(json.dumps(modified), encoding="utf-8")
+                with patch("evaluate_model.load_split") as load:
+                    with self.assertRaisesRegex(ValueError, "validation protocol"):
+                        evaluate_frozen(output, root)
+                    load.assert_not_called()
+                selection_path.write_text(json.dumps(selection), encoding="utf-8")
 
                 def final_split(folder, manifest, name):
                     self.assertEqual(frozen_load.call_count, 7)

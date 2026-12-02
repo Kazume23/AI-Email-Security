@@ -58,10 +58,13 @@ class ModelSelectionTests(unittest.TestCase):
                 with self.assertRaises(EngineUnavailable):
                     keras_client.load_bundle("../old")
                 metadata_path = folder / "new" / "metadata.json"
+                loaded = keras_client.load_bundle("new")[1]
+                with self.assertRaises(EngineUnavailable):
+                    keras_client.load_bundle("new", expected_hash="wrong")
+                self.assertEqual(loaded["model_id"], "new")
                 metadata = json.loads(metadata_path.read_text())
                 metadata["model_sha256"] = "invalid"
                 metadata_path.write_text(json.dumps(metadata))
-                keras_client._load_bundle.cache_clear()
                 with self.assertRaises(EngineUnavailable):
                     keras_client.load_bundle("new")
             keras_client._load_bundle.cache_clear()

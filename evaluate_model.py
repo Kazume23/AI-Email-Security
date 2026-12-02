@@ -13,6 +13,7 @@ from ai_email_security.keras_client import load_bundle
 from ai_email_security.keras_evaluation import (
     collect_predictions,
     family_metrics,
+    select_candidate,
     summarize_predictions,
 )
 from ai_email_security.model_layers import architecture_of, text_vectorizer
@@ -70,12 +71,17 @@ def validate_freeze(selection, manifest_hash):
         or len({model["settings"]["sequence_length"] for model in experimental}) != 1
     ):
         raise ValueError("Incomplete or inconsistent frozen model set")
+    expected_selection = select_candidate(reference[0], experimental, policy["seeds"])
+    if any(selection.get(key) != value for key, value in expected_selection.items()):
+        raise ValueError("Frozen selection differs from the validation protocol")
     return models
 
 
-def load_frozen_model(frozen, baseline_id, manifest_hash):
+def load_frozen_model(frozen, baseline_id, manifest_hash, experiment_id):
     started = perf_counter()
-    model, metadata = load_bundle(frozen["model_id"])
+    model, metadata = load_bundle(
+        frozen["model_id"], expected_hash=frozen["model_sha256"]
+    )
     loaded = perf_counter() - started
     if (
         metadata["model_sha256"] != frozen["model_sha256"]
@@ -86,11 +92,48 @@ def load_frozen_model(frozen, baseline_id, manifest_hash):
         raise ValueError("Model or thresholds changed after freezing")
     if frozen["model_id"] != baseline_id and (
         metadata["dataset_manifest_sha256"] != manifest_hash
+        or metadata["experiment_id"] != experiment_id
+        or metadata["validation"] != frozen["validation"]
         or vocabulary_hash(text_vectorizer(model).get_vocabulary())
         != frozen["vocabulary_sha256"]
     ):
         raise ValueError("Model does not match the frozen experimental corpus")
     return frozen, model, metadata, loaded
+
+
+def verify_training_records(experiment, selection, models, manifest_hash):
+    run = read_json(experiment / "run.json")
+    completed = read_json(experiment / "completed.json")
+    if (
+        run["experiment_id"] != selection["experiment_id"]
+        or run["dataset_manifest_sha256"] != manifest_hash
+        or run["architecture"] != "abc"
+        or run["seed"] is not None
+        or run["policy"] != SETTINGS["experiment"]
+        or completed["active_model_changed"] is not False
+        or set(completed["models"])
+        != {
+            model["model_id"]
+            for model in models
+            if model["model_id"] != selection["baseline_id"]
+        }
+    ):
+        raise ValueError("Inconsistent training run records")
+    for model in models:
+        if model["model_id"] == selection["baseline_id"]:
+            name = "A-validation.json"
+        else:
+            settings = model["settings"]
+            expected = {
+                **run["settings"],
+                "seed": settings["seed"],
+                "sequence_length": settings["sequence_length"],
+            }
+            if settings != expected:
+                raise ValueError("Model settings differ from the recorded training run")
+            name = f"{model['architecture']}-{settings['seed']}.json"
+        if read_json(experiment / name) != model:
+            raise ValueError("Frozen model differs from its validation record")
 
 
 def evaluate_frozen(experiment, folder):
@@ -105,6 +148,7 @@ def evaluate_frozen(experiment, folder):
     manifest = approved_manifest(folder)
     manifest_hash = sha256_file(folder / "manifest.json")
     models = validate_freeze(selection, manifest_hash)
+    verify_training_records(experiment, selection, models, manifest_hash)
     output = experiment / "final"
     output.mkdir(exist_ok=False)
     write_json(
@@ -118,7 +162,12 @@ def evaluate_frozen(experiment, folder):
     )
     try:
         verified = [
-            load_frozen_model(frozen, selection["baseline_id"], manifest_hash)
+            load_frozen_model(
+                frozen,
+                selection["baseline_id"],
+                manifest_hash,
+                selection["experiment_id"],
+            )
             for frozen in models
         ]
         parts = {name: load_split(folder, manifest, name) for name in SPLITS}

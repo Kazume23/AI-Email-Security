@@ -19,7 +19,7 @@ def selected_bundle():
     return selection
 
 
-def load_bundle(bundle_id=None):
+def load_bundle(bundle_id=None, *, expected_hash=None):
     try:
         identifier = selected_bundle() if bundle_id is None else bundle_id
         folder = project_path("models").resolve()
@@ -29,7 +29,21 @@ def load_bundle(bundle_id=None):
             or Path(identifier).name != identifier
         ):
             raise ValueError("Invalid model bundle path")
-        return _load_bundle(folder, identifier)
+        bundle = (folder / identifier).resolve()
+        if bundle.parent != folder:
+            raise ValueError("Invalid model bundle path")
+        paths = (bundle / "metadata.json", bundle / "model.keras")
+        if any(path.resolve().parent != bundle for path in paths):
+            raise ValueError("Model files must belong to their bundle")
+        stats = [path.stat() for path in paths]
+        fingerprint = tuple(
+            (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) for stat in stats
+        )
+        if expected_hash is not None:
+            with paths[1].open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected_hash:
+                    raise ValueError("Frozen model checksum mismatch")
+        return _load_bundle(folder, identifier, fingerprint)
     except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         raise EngineUnavailable(
             "Nie można wczytać modelu Keras. Sprawdź pliki modelu i uruchom aplikację przez run_demo.py (UTF-8). Ponowny trening nie musi być potrzebny.",
@@ -38,7 +52,7 @@ def load_bundle(bundle_id=None):
 
 
 @lru_cache(maxsize=1)
-def _load_bundle(folder, identifier):
+def _load_bundle(folder, identifier, fingerprint):
     import tensorflow as tf
     from .model_layers import MaskedConvPool, architecture_of
 
