@@ -429,19 +429,39 @@ def load_split(folder, manifest, name):
     info = manifest["splits"][name]
     path = folder / f"{name}.jsonl"
     verify_file(path, info["sha256"])
-    frame = pd.read_json(path, lines=True, dtype={"group": str, "digest": str})
+    frame = pd.read_json(
+        path, lines=True, dtype={key: str for key in FIELDS if key != "label"}
+    )
     if (
         len(frame) != info["rows"]
         or not set(FIELDS) <= set(frame.columns)
         or set(frame["label"]) != {0, 1}
         or frame["group"].isna().any()
         or frame["digest"].duplicated().any()
+        or frame["text"].isna().any()
+        or frame["source"].isna().any()
     ):
         raise ValueError(f"Invalid verified split: {name}")
     if not frame["text"].map(text_digest).eq(frame["digest"]).all():
         raise ValueError(f"Invalid text digest: {name}")
     if group_counts(frame) != info["groups_per_class"]:
         raise ValueError(f"Group counts do not match manifest: {name}")
+    frame[["campaign", "category"]] = frame[["campaign", "category"]].fillna("")
+    if name == "train":
+        new = frame[frame["origin"] == "development"]
+        require_groups(
+            new, SETTINGS["experiment"]["min_train_groups_per_class"], "new training"
+        )
+        require_mixed_source(
+            new, "new training", SETTINGS["experiment"]["min_train_groups_per_class"]
+        )
+    else:
+        require_groups(
+            frame, SETTINGS["experiment"]["min_evaluation_groups_per_class"], name
+        )
+        require_mixed_source(
+            frame, name, SETTINGS["experiment"]["min_evaluation_groups_per_class"]
+        )
     return frame
 
 

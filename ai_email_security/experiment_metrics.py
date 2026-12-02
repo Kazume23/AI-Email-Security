@@ -19,10 +19,9 @@ def wilson(successes, count):
 
 
 def warning_metrics(labels, scores, threshold):
-    result = binary_metrics(labels, np.asarray(scores) >= threshold)
+    result = binary_metrics(labels, np.asarray(scores) >= threshold, undefined=None)
     negatives = result["false_positive"] + result["true_negative"]
     positives = result["true_positive"] + result["false_negative"]
-    result["fpr"] = result["false_positive"] / negatives if negatives else None
     result["fpr_ci95"] = wilson(result["false_positive"], negatives)
     result["recall_ci95"] = wilson(result["true_positive"], positives)
     return result
@@ -39,15 +38,22 @@ def constrained_thresholds(labels, scores, recall_floor):
         raise ValueError("Scores must be finite and between zero and one")
     if not 0 <= recall_floor <= 1:
         raise ValueError("Invalid recall floor")
-    candidates = np.unique(np.r_[0.0, scores[scores < 1]])
-    eligible = []
-    for threshold in candidates:
-        metrics = warning_metrics(labels, scores, threshold)
-        if metrics["recall"] >= recall_floor:
-            eligible.append((metrics["fpr"], -metrics["recall"], -threshold, threshold))
-    low = float(min(eligible)[-1])
-    upper = np.unique(np.r_[np.nextafter(low, 1.0), scores[scores > low], 1.0])
-    high = max(
-        upper, key=lambda value: (binary_metrics(labels, scores >= value)["f1"], value)
+    below_one = scores[scores < 1]
+    candidates = np.unique(
+        np.r_[0.0, below_one, np.nextafter(below_one, 1.0), np.nextafter(1.0, 0.0), 1.0]
     )
-    return {"low": low, "high": float(high)}
+    order = np.argsort(scores)
+    positions = np.searchsorted(scores[order], candidates, side="left")
+    positives = int(labels.sum())
+    tp = positives - np.r_[0, np.cumsum(labels[order])][positions]
+    fp = len(scores) - positions - tp
+    recall = tp / positives
+    fpr = fp / (len(scores) - positives)
+    f1 = 2 * tp / np.maximum(positives + tp + fp, 1)
+    eligible = np.flatnonzero((recall >= recall_floor) & (candidates < 1))
+    low_index = eligible[
+        np.lexsort((-candidates[eligible], -recall[eligible], fpr[eligible]))[0]
+    ]
+    upper = np.flatnonzero(candidates > candidates[low_index])
+    high_index = upper[np.lexsort((-candidates[upper], -f1[upper]))[0]]
+    return {"low": float(candidates[low_index]), "high": float(candidates[high_index])}

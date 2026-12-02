@@ -10,6 +10,17 @@ def architecture_of(model):
     return "unknown"
 
 
+def text_vectorizer(model):
+    layers = [
+        layer
+        for layer in model.layers
+        if isinstance(layer, tf.keras.layers.TextVectorization)
+    ]
+    if len(layers) != 1:
+        raise ValueError("Expected one TextVectorization layer")
+    return layers[0]
+
+
 @tf.keras.utils.register_keras_serializable(package="email_security")
 class MaskedConvPool(tf.keras.layers.Layer):
     def __init__(self, filters=64, kernel_size=3, **kwargs):

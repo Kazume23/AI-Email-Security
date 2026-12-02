@@ -66,38 +66,44 @@ def error_record(record, exc, started):
 def tokenizers(model):
     import tensorflow as tf
 
-    layers = [
-        layer
-        for layer in model.layers
-        if isinstance(layer, tf.keras.layers.TextVectorization)
-    ]
-    if len(layers) != 1:
-        raise ValueError("Expected one TextVectorization layer")
-    original = layers[0]
+    from .model_layers import text_vectorizer
+
+    original = text_vectorizer(model)
     config = original.get_config()
     if config["output_mode"] != "int":
         raise ValueError("Expected integer token IDs")
-    config.update(output_sequence_length=None, ragged=False, vocabulary=None)
+    config.update(output_sequence_length=None, ragged=True, vocabulary=None)
     full = tf.keras.layers.TextVectorization.from_config(config)
     full.set_vocabulary(original.get_vocabulary())
     return original, full
 
 
 def input_stats(model, text):
+    return input_stats_batch(model, [text])[0]
+
+
+def input_stats_batch(model, texts):
     import tensorflow as tf
 
     original, full = tokenizers(model)
-    tensor = tf.constant([text])
-    all_ids = full(tensor).numpy().ravel()
-    used_ids = original(tensor).numpy().ravel()
-    all_ids = all_ids[all_ids != 0]
-    used_ids = used_ids[used_ids != 0]
-    count, used = len(all_ids), len(used_ids)
-    oov = int(np.count_nonzero(all_ids == 1))
-    used_oov = int(np.count_nonzero(used_ids == 1))
+    tensor = tf.constant(list(texts))
+    all_ids = full(tensor)
+    used_ids = original(tensor).numpy()
+    counts = all_ids.row_lengths().numpy()
+    used = np.count_nonzero(used_ids, axis=1)
+    oov = tf.reduce_sum(tf.cast(all_ids == 1, tf.int32), axis=1).numpy()
+    used_oov = np.count_nonzero(used_ids == 1, axis=1)
+    limit = original.get_config()["output_sequence_length"]
+    return [
+        token_stats(int(total), int(actual), int(unknown), int(used_unknown), limit)
+        for total, actual, unknown, used_unknown in zip(counts, used, oov, used_oov)
+    ]
+
+
+def token_stats(count, used, oov, used_oov, limit):
     return {
         "tokens_before_limit": count,
-        "token_limit": original.get_config()["output_sequence_length"],
+        "token_limit": limit,
         "tokens_used": used,
         "tokens_omitted": count - used,
         "oov_count": oov,
@@ -108,7 +114,7 @@ def input_stats(model, text):
     }
 
 
-def describe(model, metadata, mail):
+def describe(model, metadata, mail, text=None):
     from .model_layers import architecture_of
 
     return {
@@ -120,7 +126,7 @@ def describe(model, metadata, mail):
         "dataset_id": metadata.get("dataset_id"),
         "subject_chars": len(mail["headers"]["Subject"]),
         "body_chars": len(mail["text"]),
-        **input_stats(model, mail_text(mail)),
+        **input_stats(model, mail_text(mail) if text is None else text),
     }
 
 
@@ -136,8 +142,7 @@ def rule_summary(signals):
 
 
 def influence(mail, expected_model, expected_score):
-    import tensorflow as tf
-    from .keras_client import load_bundle
+    from .keras_client import load_bundle, predict_scores
     from .ollama_client import AnalysisError
 
     if not options().get("enabled", True) or not options().get(
@@ -151,9 +156,7 @@ def influence(mail, expected_model, expected_score):
         )
     started = perf_counter()
     subject, body = mail["headers"]["Subject"], mail["text"]
-    baseline = float(
-        model(tf.constant([mail_text(mail)]), training=False).numpy().ravel()[0]
-    )
+    baseline = float(predict_scores(model, [mail_text(mail)])[0])
     if not np.isfinite(baseline) or not np.isclose(
         baseline, expected_score, atol=1e-6, rtol=0
     ):
@@ -186,11 +189,7 @@ def influence(mail, expected_model, expected_score):
     rows = []
     for start in range(0, len(fragments), batch_size):
         batch = fragments[start : start + batch_size]
-        scores = (
-            model(tf.constant([item["text"] for item in batch]), training=False)
-            .numpy()
-            .ravel()
-        )
+        scores = predict_scores(model, [item["text"] for item in batch])
         for item, value in zip(batch, scores):
             finite = bool(np.isfinite(value))
             rows.append(

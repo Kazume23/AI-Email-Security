@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import numpy as np
 from time import perf_counter
 from functools import lru_cache
 from pathlib import Path
@@ -71,26 +72,44 @@ def _load_bundle(folder, identifier):
     return model, metadata
 
 
+def predict_scores(model, texts):
+    import tensorflow as tf
+
+    values = np.asarray(
+        model(tf.constant(list(texts)), training=False).numpy(), dtype=float
+    ).ravel()
+    if len(values) != len(texts):
+        raise ValueError("Classifier returned an unexpected number of scores")
+    return values
+
+
 def analyze_with_keras(mail):
     started = perf_counter()
     model, metadata = load_bundle()
     loaded = perf_counter()
     from .keras_diagnostics import describe, options
-    from .model_layers import architecture_of
+    from .model_layers import architecture_of, text_vectorizer
+
+    text = mail_text(mail)
 
     diagnostics = None
     if options().get("enabled", True):
         try:
-            diagnostics = describe(model, metadata, mail)
+            diagnostics = describe(model, metadata, mail, text)
         except Exception as exc:
             diagnostics = {"status": "unavailable", "error_type": type(exc).__name__}
     prepared = perf_counter()
     try:
         import tensorflow as tf
 
-        score = float(
-            model(tf.constant([mail_text(mail)]), training=False).numpy().ravel()[0]
-        )
+        count = (diagnostics or {}).get("tokens_used")
+        if count is None:
+            count = np.count_nonzero(
+                text_vectorizer(model)(tf.constant([text])).numpy()
+            )
+        if not count:
+            raise ValueError("No usable text tokens")
+        score = float(predict_scores(model, [text])[0])
         inferred = perf_counter()
         if not math.isfinite(score) or not 0 <= score <= 1:
             raise ValueError("Invalid score")

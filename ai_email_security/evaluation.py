@@ -1,20 +1,33 @@
 import numpy as np
-from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
 
-def binary_metrics(labels, predicted):
-    precision, recall, f1, _ = precision_recall_fscore_support(
-        labels, predicted, average="binary", zero_division=0
-    )
-    tn, fp, fn, tp = confusion_matrix(labels, predicted, labels=[0, 1]).ravel()
+def ratio(numerator, denominator, undefined=None):
+    return numerator / denominator if denominator else undefined
+
+
+def binary_metrics(labels, predicted, undefined=0.0):
+    labels = np.asarray(labels)
+    predicted = np.asarray(predicted, dtype=bool)
+    if (
+        labels.shape != predicted.shape
+        or labels.ndim != 1
+        or not np.isin(labels, [0, 1]).all()
+    ):
+        raise ValueError("Invalid binary classification inputs")
+    positive = labels == 1
+    tp = int(np.count_nonzero(positive & predicted))
+    fp = int(np.count_nonzero(~positive & predicted))
+    fn = int(np.count_nonzero(positive & ~predicted))
+    tn = len(labels) - tp - fp - fn
     return {
-        "precision": float(precision),
-        "recall": float(recall),
-        "f1": float(f1),
-        "true_negative": int(tn),
-        "false_positive": int(fp),
-        "false_negative": int(fn),
-        "true_positive": int(tp),
+        "precision": ratio(tp, tp + fp, undefined),
+        "recall": ratio(tp, tp + fn, undefined),
+        "f1": ratio(2 * tp, 2 * tp + fp + fn, undefined),
+        "fpr": ratio(fp, fp + tn, undefined),
+        "true_negative": tn,
+        "false_positive": fp,
+        "false_negative": fn,
+        "true_positive": tp,
     }
 
 
@@ -34,15 +47,27 @@ def choose_thresholds(labels, scores, steps):
 
 
 def evaluate_scores(labels, scores, thresholds):
-    scores = np.asarray(scores)
+    labels, scores = np.asarray(labels), np.asarray(scores, dtype=float)
+    if (
+        labels.shape != scores.shape
+        or labels.ndim != 1
+        or not np.isin(labels, [0, 1]).all()
+    ):
+        raise ValueError("Invalid scores or labels")
+    count = len(scores)
+    valid = np.isfinite(scores) & (scores >= 0) & (scores <= 1)
+    labels, scores = labels[valid], scores[valid]
     warning = scores >= thresholds["low"]
     danger = scores >= thresholds["high"]
     return {
-        "count": len(scores),
-        "warnings": binary_metrics(labels, warning),
-        "strong_alerts": binary_metrics(labels, danger),
-        "suspicious_fraction": float(np.mean(warning & ~danger)),
-        "analysis_errors": 0,
+        "count": count,
+        "warnings": binary_metrics(labels, warning, undefined=None),
+        "strong_alerts": binary_metrics(labels, danger, undefined=None),
+        "suspicious_fraction": ratio(
+            int(np.count_nonzero(warning & ~danger)), len(scores)
+        ),
+        "analysis_errors": count - len(scores),
+        "coverage": ratio(len(scores), count),
     }
 
 
