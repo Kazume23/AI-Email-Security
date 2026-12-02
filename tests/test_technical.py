@@ -1,4 +1,6 @@
+import hashlib
 import unittest
+from email.message import EmailMessage
 from unittest.mock import patch
 
 from ai_email_security.eml_reader import read_eml, read_text
@@ -9,6 +11,48 @@ from ai_email_security.url_analysis import suffix_extractor
 
 
 class TechnicalTests(unittest.TestCase):
+    def test_attachment_metadata_and_type_mismatch(self):
+        message = EmailMessage()
+        message["Subject"] = "Topic"
+        message.set_content("Hello")
+        payload = b"%PDF-1.4\nNeutral test fixture"
+        message.add_attachment(
+            payload, maintype="text", subtype="plain", filename="notes.txt"
+        )
+        parsed = read_eml(message.as_bytes())
+        item = parsed["attachments"][0]
+        self.assertEqual(item["detected_type"], "pdf")
+        self.assertEqual(item["type_evidence"], "signature")
+        self.assertEqual(item["sha256"], hashlib.sha256(payload).hexdigest())
+        self.assertEqual(item["size_bytes"], len(payload))
+        self.assertEqual(item["extension"], ".txt")
+        result = inspect_technical(parsed)
+        self.assertTrue(
+            {"attachment.extension_mismatch", "attachment.mime_mismatch"}
+            <= {signal["id"] for signal in result["signals"]}
+        )
+        self.assertNotIn("Neutral test fixture", parsed["text"])
+
+    def test_attachment_and_mime_limits_are_explicit(self):
+        message = EmailMessage()
+        message["Subject"] = "Topic"
+        message.set_content("Hello")
+        message.add_attachment(
+            b"neutral fixture",
+            maintype="application",
+            subtype="octet-stream",
+            filename="notes.txt",
+        )
+        with patch.dict(SETTINGS["attachments"], {"max_count": 0}):
+            with self.assertRaises(InputError):
+                read_eml(message.as_bytes())
+        with patch.dict(SETTINGS["limits"], {"mime_parts": 2}):
+            with self.assertRaises(InputError):
+                read_eml(message.as_bytes())
+        self.assertIsNone(
+            inspect_technical(read_text("Topic", "Hello"))["attachments"]["count"]
+        )
+
     def test_html_visible_domain_differs_without_network_requests(self):
         raw = b'Content-Type: text/html\nSubject: Topic\n\n<a href="https://files.example.org/info">https://example.com</a>'
         suffix_extractor.cache_clear()

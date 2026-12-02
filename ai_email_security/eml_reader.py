@@ -4,6 +4,7 @@ from email.parser import BytesParser
 from html.parser import HTMLParser
 
 from .config import SETTINGS
+from .attachment_analysis import attachment_metadata
 from .language import detect_language
 from .url_analysis import discover_http_urls, visible_hostname
 
@@ -148,32 +149,50 @@ def read_eml(raw):
         raise InputError("Plik jest pusty lub przekracza limit 5 MB.")
     try:
         msg = BytesParser(policy=policy.default).parsebytes(raw)
-        if not list(msg.keys()) or any(p.defects for p in msg.walk()):
+        if not list(msg.keys()) or msg.defects:
             raise InputError("Uszkodzony lub nieprawidłowy plik EML.")
         texts, links, attachments, link_labels = [], [], [], []
-
-        def visit(part):
+        stack, visited = [(msg, 0)], 0
+        while stack:
+            part, depth = stack.pop()
+            visited += 1
+            if (
+                visited > SETTINGS["limits"]["mime_parts"]
+                or depth > SETTINGS["limits"]["mime_depth"]
+            ):
+                raise InputError(
+                    "Wiadomość przekracza limit części lub zagnieżdżenia MIME."
+                )
+            if part.defects:
+                raise InputError("Uszkodzona struktura MIME.")
             if (
                 part.get_content_disposition() == "attachment"
                 or part.get_filename()
                 or part.get_content_type() == "message/rfc822"
             ):
+                if len(attachments) >= SETTINGS["attachments"]["max_count"]:
+                    raise InputError("Wiadomość przekracza limit liczby załączników.")
                 payload = part.get_payload(decode=True)
                 attachments.append(
-                    {
-                        "name": part.get_filename() or "(bez nazwy)",
-                        "mime": part.get_content_type(),
-                        "size_bytes": len(payload)
-                        if payload is not None
-                        else len(part.as_bytes()),
-                    }
+                    attachment_metadata(
+                        part.get_filename() or "(bez nazwy)",
+                        part.get_content_type(),
+                        None if part.defects else payload,
+                    )
                 )
-                return
+                continue
             if part.is_multipart():
-                for child in part.iter_parts():
-                    visit(child)
+                children = part.get_payload()
+                if (
+                    visited + len(stack) + len(children)
+                    > SETTINGS["limits"]["mime_parts"]
+                ):
+                    raise InputError("Wiadomość przekracza limit części MIME.")
+                stack.extend((child, depth + 1) for child in reversed(children))
             elif part.get_content_type() in ("text/plain", "text/html"):
                 body = part.get_content()
+                if part.defects:
+                    raise InputError("Uszkodzone kodowanie części tekstowej.")
                 if part.get_content_type() == "text/html":
                     parser = HTMLText()
                     parser.feed(body)
@@ -184,8 +203,6 @@ def read_eml(raw):
                 else:
                     links.extend(discover_http_urls(body))
                 texts.append(body)
-
-        visit(msg)
         return normalized_message(
             msg,
             "\n".join(texts),
