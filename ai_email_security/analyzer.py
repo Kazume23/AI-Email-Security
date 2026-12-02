@@ -7,24 +7,26 @@ from .signals import signal_descriptions
 from .ollama_client import analyze_with_model, MODEL
 
 
-def analyze(raw, engine="qwen", *, bundle_id=None):
-    return analyze_input(lambda: read_eml(raw), engine, bundle_id)
+def analyze(raw, engine="qwen", *, bundle_id=None, reputation=False):
+    return analyze_input(lambda: read_eml(raw), engine, bundle_id, reputation)
 
 
-def analyze_text(subject, body, engine="qwen", *, bundle_id=None):
-    return analyze_input(lambda: read_text(subject, body), engine, bundle_id)
+def analyze_text(subject, body, engine="qwen", *, bundle_id=None, reputation=False):
+    return analyze_input(
+        lambda: read_text(subject, body), engine, bundle_id, reputation
+    )
 
 
-def analyze_message(mail, engine="qwen", *, bundle_id=None):
-    return analyze_input(lambda: mail, engine, bundle_id)
+def analyze_message(mail, engine="qwen", *, bundle_id=None, reputation=False):
+    return analyze_input(lambda: mail, engine, bundle_id, reputation)
 
 
-def analyze_input(read, engine, bundle_id):
+def analyze_input(read, engine, bundle_id, reputation=False):
     if engine not in ENGINES:
         raise ValueError("Unknown analysis engine")
     validate_bundle_selection(engine, bundle_id)
     mail = read()
-    technical = inspect_technical(mail)
+    technical = inspect_technical(mail, reputation=reputation)
     report = analyze_prepared(
         mail, signal_descriptions(technical), engine, bundle_id=bundle_id
     )

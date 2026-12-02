@@ -153,24 +153,39 @@ def compare_prepared(
     }
 
 
-def compare(raw, *, input_profile="existing_systems", engines=None, bundles=None):
-    return compare_input(lambda: read_eml(raw), input_profile, engines, bundles)
-
-
-def compare_text(
-    subject, body, *, input_profile="existing_systems", engines=None, bundles=None
+def compare(
+    raw,
+    *,
+    input_profile="existing_systems",
+    engines=None,
+    bundles=None,
+    reputation=False,
 ):
     return compare_input(
-        lambda: read_text(subject, body), input_profile, engines, bundles
+        lambda: read_eml(raw), input_profile, engines, bundles, reputation
     )
 
 
-def compare_input(read, input_profile, engines, bundles):
+def compare_text(
+    subject,
+    body,
+    *,
+    input_profile="existing_systems",
+    engines=None,
+    bundles=None,
+    reputation=False,
+):
+    return compare_input(
+        lambda: read_text(subject, body), input_profile, engines, bundles, reputation
+    )
+
+
+def compare_input(read, input_profile, engines, bundles, reputation=False):
     if input_profile not in INPUT_PROFILES:
         raise ValueError("Unknown comparison input profile")
     started = perf_counter()
     mail = read()
-    technical = inspect_technical(mail)
+    technical = inspect_technical(mail, reputation=reputation)
     signals = signal_descriptions(technical)
     return compare_prepared(
         mail,

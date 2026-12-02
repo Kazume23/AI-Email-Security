@@ -2,16 +2,19 @@ from pathlib import PurePath
 
 from .authentication import inspect_authentication
 from .header_analysis import inspect_headers
+from .reputation import check_reputation
 from .signals import signal, signal_descriptions
 from .url_analysis import inspect_urls
 
 
-def inspect_technical(mail):
+def inspect_technical(mail, *, reputation=False):
     headers, signals = inspect_headers(mail)
     authentication, auth_signals = inspect_authentication(mail)
     signals.extend(auth_signals)
     urls, url_signals = inspect_urls(mail)
     signals.extend(url_signals)
+    reputation_report, reputation_signals = check_reputation(urls, consent=reputation)
+    signals.extend(reputation_signals)
     for attachment in mail.get("attachments", []):
         if PurePath(attachment["name"]).suffix.lower() in {
             ".exe",
@@ -39,6 +42,7 @@ def inspect_technical(mail):
         "headers": headers,
         "authentication": authentication,
         "urls": urls,
+        "reputation": reputation_report,
         "signals": signals,
     }
 
