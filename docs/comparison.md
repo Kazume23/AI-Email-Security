@@ -59,6 +59,10 @@ Nie ma narzędzi wykonawczych, dowolnych pętli ani automatycznego uruchamiania 
 Wszystkie role są z góry zdefiniowane, korzystają z jednego klienta i walidacji. Jest to
 wariant eksperymentalny wymagający porównania jakości i kosztu z innymi konfiguracjami,
 nie domyślna ścieżka analizy.
+Testy transportu sprawdzają trzy odrębne instrukcje, rolę wiadomości użytkownika
+dla wszystkich wejść i rezultatów specjalistów, brak narzędzi wykonawczych,
+obowiązkową walidację, limity wywołań i zachowanie wcześniejszych wyników przy błędzie.
+Są to testy mechanizmu, nie dowód odporności modelu na manipulację instrukcjami.
 
 Qwen zachowuje dotychczasowe pola i dodatkowo zwraca wieloetykietowe `categories`
 ze stałego słownika zagrożeń oraz listę `limitations`. Bieżące odpowiedzi muszą

@@ -1,5 +1,6 @@
 import json
 import unittest
+from email.message import EmailMessage
 from unittest.mock import Mock, patch
 
 from ai_email_security.batch import analyze_batch
@@ -407,3 +408,102 @@ class MultiagentTests(unittest.TestCase):
         keras.assert_not_called()
         xgboost.assert_not_called()
         independent.assert_not_called()
+
+    def test_role_transport_and_validation_boundaries(self):
+        requests = []
+        marker = "UNTRUSTED_TEST_MARKER"
+        previous_marker = "ROLE_OUTPUT_TEST_MARKER"
+        response = {
+            **VALID,
+            "evidence": [previous_marker],
+            "explanation": "Neutral observation.",
+        }
+
+        def transport(request, timeout):
+            payload = json.loads(request.data)
+            requests.append(payload)
+            self.assertEqual(
+                [msg["role"] for msg in payload["messages"]], ["system", "user"]
+            )
+            self.assertNotIn("tools", payload)
+            self.assertFalse(payload["think"])
+            self.assertFalse(payload["stream"])
+            self.assertNotIn(marker, payload["messages"][0]["content"])
+            self.assertNotIn(previous_marker, payload["messages"][0]["content"])
+            content = response if len(requests) == 1 else VALID
+            envelope = {
+                "done": True,
+                "done_reason": "stop",
+                "model": "qwen3:4b",
+                "message": {"content": json.dumps(content)},
+            }
+            return envelope, 100
+
+        email = EmailMessage()
+        email["Subject"] = "Meeting"
+        email.set_content("The meeting is tomorrow.")
+        email.add_attachment(
+            marker.encode(), maintype="text", subtype="plain", filename="agenda.txt"
+        )
+        with patch("ai_email_security.ollama_client.http_json", side_effect=transport):
+            result = analyze_multiagent(email.as_bytes())
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(len(requests), 3)
+        social, technical, verifier = (
+            json.loads(item["messages"][1]["content"]) for item in requests
+        )
+        self.assertEqual(social["email"]["attachments"][0]["extracted_text"], marker)
+        self.assertNotIn("extracted_text", technical["email"]["attachments"][0])
+        self.assertEqual(verifier["email"]["attachments"][0]["extracted_text"], marker)
+        self.assertIn(
+            previous_marker, verifier["previous_results"]["social"]["evidence"]["items"]
+        )
+        hashes = [
+            result["results"][role]["report"]["diagnostics"]["system_sha256"]
+            for role in ("social", "technical")
+        ]
+        hashes.append(result["final"]["report"]["diagnostics"]["system_sha256"])
+        self.assertEqual(len(set(hashes)), 3)
+
+    def test_agent_failure_is_not_replaced_by_a_verdict(self):
+        valid = {
+            "done": True,
+            "done_reason": "stop",
+            "model": "qwen3:4b",
+            "message": {"content": json.dumps(VALID)},
+        }
+        malformed = {**valid, "message": {"content": json.dumps({"verdict": "safe"})}}
+        unfinished = {**valid, "done_reason": "length"}
+        cases = (
+            ([(valid, 100), (malformed, 100), (valid, 100)], "limited", "success"),
+            (
+                [
+                    (valid, 100),
+                    EngineUnavailable("private", code="ollama_unavailable"),
+                    (unfinished, 100),
+                ],
+                "incomplete",
+                "error",
+            ),
+        )
+        for responses, status, final_status in cases:
+            with (
+                self.subTest(status=status),
+                patch(
+                    "ai_email_security.ollama_client.http_json", side_effect=responses
+                ) as http,
+            ):
+                report = analyze_multiagent(b"Subject: Meeting\n\nWe meet tomorrow.")
+            self.assertEqual(http.call_count, 3)
+            self.assertEqual(report["status"], status)
+            self.assertEqual(report["results"]["social"]["status"], "success")
+            self.assertIsNone(report["results"]["technical"]["verdict"])
+            self.assertEqual(report["final"]["status"], final_status)
+            self.assertEqual(
+                report["final"]["verdict"],
+                VALID["verdict"] if final_status == "success" else None,
+            )
+            final_request = json.loads(http.call_args.args[0].data)
+            data = json.loads(final_request["messages"][1]["content"])
+            self.assertIsNone(data["previous_results"]["technical"]["verdict"])
+            self.assertNotIn("private", json.dumps(report))
