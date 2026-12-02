@@ -350,6 +350,16 @@ def assert_disjoint(parts):
         raise ValueError("Duplicate digest in final splits")
 
 
+def partition_development(development, independent, seed, strata=None):
+    folds = grouped_folds(development, 20, seed, strata=strata)
+    return {
+        "train": development[folds < 14],
+        "validation": development[folds.between(14, 16)],
+        "test": development[folds >= 17],
+        "independent": independent,
+    }
+
+
 def split_corpus(legacy, development, independent, previous, policy):
     require_groups(
         development,
@@ -367,14 +377,11 @@ def split_corpus(legacy, development, independent, previous, policy):
     require_mixed_source(
         independent, "independent", policy["min_evaluation_groups_per_class"]
     )
-    folds = grouped_folds(development, 20, SETTINGS["training"]["seed"])
-    new_train = development[folds < 14]
-    parts = {
-        "train": pd.concat([legacy, new_train], ignore_index=True),
-        "validation": development[folds.between(14, 16)],
-        "test": development[folds >= 17],
-        "independent": independent,
-    }
+    parts = partition_development(
+        development, independent, SETTINGS["training"]["seed"]
+    )
+    new_train = parts["train"]
+    parts["train"] = pd.concat([legacy, new_train], ignore_index=True)
     require_groups(new_train, policy["min_train_groups_per_class"], "new training")
     require_mixed_source(
         new_train, "new training", policy["min_train_groups_per_class"]
@@ -435,18 +442,18 @@ def grouping_policy():
     }
 
 
-def load_split(folder, manifest, name):
+def verified_split(folder, manifest, name, fields=FIELDS):
     if name not in SPLITS:
         raise ValueError("Unknown corpus split")
     info = manifest["splits"][name]
     path = folder / f"{name}.jsonl"
     verify_file(path, info["sha256"])
     frame = pd.read_json(
-        path, lines=True, dtype={key: str for key in FIELDS if key != "label"}
+        path, lines=True, dtype={key: str for key in fields if key != "label"}
     )
     if (
         len(frame) != info["rows"]
-        or not set(FIELDS) <= set(frame.columns)
+        or not set(fields) <= set(frame.columns)
         or set(frame["label"]) != {0, 1}
         or frame["group"].isna().any()
         or frame["digest"].duplicated().any()
@@ -473,6 +480,11 @@ def load_split(folder, manifest, name):
     if group_counts(frame) != info["groups_per_class"]:
         raise ValueError(f"Group counts do not match manifest: {name}")
     frame[["campaign", "category"]] = frame[["campaign", "category"]].fillna("")
+    return frame
+
+
+def load_split(folder, manifest, name):
+    frame = verified_split(folder, manifest, name)
     if name == "train":
         new = frame[frame["origin"] == "development"]
         require_groups(

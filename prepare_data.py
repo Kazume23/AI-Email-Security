@@ -10,11 +10,13 @@ def text_digest(text):
     return hashlib.sha256(text.casefold().encode("utf-8")).hexdigest()
 
 
-def grouped_folds(frame, n_splits, seed):
+def grouped_folds(frame, n_splits, seed, strata=None):
     splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     folds = pd.Series(-1, index=frame.index, dtype=int)
     for fold, (_, indices) in enumerate(
-        splitter.split(frame, frame["label"], frame["group"])
+        splitter.split(
+            frame, frame["label"] if strata is None else strata, frame["group"]
+        )
     ):
         folds.iloc[indices] = fold
     return folds
