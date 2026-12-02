@@ -108,3 +108,29 @@ Ten przegląd dotyczy metadanych publikacji, więc nie przypisuje niepobranym
 plikom sum kontrolnych ani liczby niezależnych grup. Nie zidentyfikowano
 anglojęzycznego źródła obu klas spełniającego nowe minima oraz warunki
 pochodzenia i licencji. Nie uruchamiamy właściwego treningu B/C.
+
+## Kolejna weryfikacja źródeł — 2 grudnia 2026
+
+Przegląd uzupełniający przed końcową iteracją, bez pobierania niezakwalifikowanych
+korpusów lub załączników. Liczebności poniżej pochodzą z publikacji bądź kart
+wydawców, nie z lokalnego przeliczenia.
+
+| Źródło | Obserwacja | Decyzja |
+| --- | --- | --- |
+| [Phishing-IBM-Dataset](https://huggingface.co/datasets/jmmrcp/Phishing-IBM-Dataset) | 16672 rekordy według karty; brak opisu README, przykłady klasy dodatniej obejmują zwykłą niezamówioną reklamę, a legalna poczta pochodzi m.in. z Enron | Odrzucony: pochodzenie, uprawnienia i znaczenie etykiet niepotwierdzone |
+| [drorrabin/phishing_emails-data](https://huggingface.co/datasets/drorrabin/phishing_emails-data) | 30651 rekordów, wtórne źródło z Kaggle, tekst przekształcony na wejście do LLM oraz ograniczany długością | Brak wystarczającej informacji o pierwotnych etykietach i licencji; nie jest nowym niezależnym źródłem |
+| [Rashed/Ozcan, 2026](https://doi.org/10.3390/electronics15030630) | 19087 rekordów z kilku kolekcji, w tym poczty firmowej; w opisie klasy są jednocześnie raportowane jako phishing/spam, mimo deklarowanego podziału na trzy typy; brak zweryfikowanego podziału według pierwotnego źródła i klasy | Nie zatwierdzono; dostępność artykułu i zbioru nie rozwiązuje tej niejednoznaczności |
+| [Dandotiya i in., 2026](https://doi.org/10.1038/s41598-026-35655-7) | Teksty z instytucjonalnych skrzynek nie są publiczne; zbiór 80000 obserwacji dotyczy stron, a nie wiadomości | Odrzucony dla klasyfikatora EML |
+| [Przegląd i audyt przecieku, 2026](https://doi.org/10.3390/fi18120653) | Autorzy wykazali powtórzenia w popularnym korpusie phishingowym i odrębnie raportują syntetyczne dane oraz niejednoznaczne etykiety TREC | Potwierdza potrzebę kontroli grup i oddzielnych raportów; nie dostarcza nowego korpusu zweryfikowanej rzeczywistej poczty |
+| [Zenodo 23954793](https://zenodo.org/records/23954793) | Lokalnie zweryfikowane 52 rodziny syntetycznych tekstów obu klas oraz osobne pochodzenie pozostałych 100 rekordów | Kandydat na ograniczony, osobny pilotaż syntetyczny; nie spełnia minimów podziałów treningowych ani rzeczywistej próby EN |
+
+W wyszukiwaniu polskojęzycznych zbiorów znaleziono materiały informacyjne instytucji
+bez kompletnego, licencjonowanego korpusu wiadomości obu klas. Nie wykorzystujemy
+wycieków prywatnych skrzynek, danych samych stron URL ani zbiorów SMS jako rzeczywistej
+polskiej poczty. Nie potwierdzono odpowiedniego korpusu PL.
+
+Publikacje o danych generowanych przez LLM stanowią odrębny kierunek badania;
+pochodzenie generatora, klasa, rodzina szablonów i niezależność muszą być sprawdzone
+przed użyciem. Nie uruchamiamy generatorów wiadomości atakujących. Dotychczasowy
+protokół rzeczywistych danych EN nie ulega zmianie. Na tym etapie nie zaakceptowano
+nowego źródła do właściwego treningu B/C ani XGBoost.
