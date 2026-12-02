@@ -28,13 +28,19 @@ def analyze_input(read, engine, bundle_id, reputation=False):
     mail = read()
     technical = inspect_technical(mail, reputation=reputation)
     report = analyze_prepared(
-        mail, signal_descriptions(technical), engine, bundle_id=bundle_id
+        mail,
+        signal_descriptions(technical),
+        engine,
+        bundle_id=bundle_id,
+        technical=technical,
     )
     report["technical"] = technical
     return report
 
 
-def analyze_prepared(mail, signals, engine, *, language=None, bundle_id=None):
+def analyze_prepared(
+    mail, signals, engine, *, language=None, bundle_id=None, technical=None
+):
     language = mail.get("language") if language is None else language
     if engine == "keras":
         from .keras_diagnostics import (
@@ -49,7 +55,7 @@ def analyze_prepared(mail, signals, engine, *, language=None, bundle_id=None):
             started = perf_counter()
             record = new_record()
             try:
-                report = _analyze(mail, signals, engine, language, bundle_id)
+                report = _analyze(mail, signals, engine, language, bundle_id, technical)
             except Exception as exc:
                 error_record(record, exc, started)
                 raise
@@ -63,14 +69,17 @@ def analyze_prepared(mail, signals, engine, *, language=None, bundle_id=None):
             report["diagnostics"] = diagnostics
             write_log(diagnostics)
             return report
-    return _analyze(mail, signals, engine, language, bundle_id)
+    return _analyze(mail, signals, engine, language, bundle_id, technical)
 
 
-def qwen_adapter(mail, signals):
+def qwen_adapter(mail, signals, *, technical=None):
     diagnostics = {}
-    result = analyze_with_model(mail, signals, diagnostics=diagnostics)
+    result = analyze_with_model(
+        mail, signals, diagnostics=diagnostics, technical=technical
+    )
     return result, {
         "model": diagnostics.get("response_model") or MODEL,
+        "model_confirmed": bool(diagnostics.get("response_model")),
         "diagnostics": diagnostics,
     }
 
@@ -121,14 +130,15 @@ def validate_bundle_selection(engine, bundle_id):
         raise ValueError("Invalid engine bundle selection")
 
 
-def _analyze(mail, signals, engine, language, bundle_id):
+def _analyze(mail, signals, engine, language, bundle_id, technical):
     adapter = ENGINES[engine]
     validate_bundle_selection(engine, bundle_id)
-    result, details = (
-        adapter["run"](mail, signals)
-        if bundle_id is None
-        else adapter["run"](mail, signals, bundle_id)
-    )
+    if bundle_id is not None:
+        result, details = adapter["run"](mail, signals, bundle_id)
+    elif adapter["input"] == "email_metadata_rules" and technical is not None:
+        result, details = adapter["run"](mail, signals, technical=technical)
+    else:
+        result, details = adapter["run"](mail, signals)
     limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Załączniki analizowano tylko statycznie w ustalonym zakresie; nie uruchamiano plików, nie skanowano malware ani nie odwiedzano stron."
     if mail.get("input_kind") == "pasted":
         limitations += (

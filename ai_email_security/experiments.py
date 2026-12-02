@@ -16,6 +16,7 @@ from .config import ROOT, SETTINGS, project_path
 from .eml_reader import InputError
 from .evaluation import binary_metrics, ratio
 from .ollama_client import DIAGNOSTIC_FIELDS, ollama_snapshot
+from .qwen_prompts import THREAT_CATEGORIES
 
 
 def engine_summary(rows, name):
@@ -135,6 +136,12 @@ def technical_result(item, label):
     }
     error = item.get("error") or {}
     result["error_code"] = error.get("code")
+    categories = item.get("categories")
+    result["categories"] = (
+        [category for category in THREAT_CATEGORIES if category in categories]
+        if isinstance(categories, list)
+        else None
+    )
     result["correct"] = (
         int(item["verdict"] != "safe") == label if item["status"] == "success" else None
     )

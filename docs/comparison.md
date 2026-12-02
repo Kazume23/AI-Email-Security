@@ -21,6 +21,17 @@ Domyślne `compare(raw)` zachowuje tę parę dla zgodności z poprzednimi raport
 Jawne `engines=["keras", "xgboost", "qwen"]` w API lub `--engines keras xgboost qwen`
 w narzędziu `compare_models.py` uruchamia trzy modele kolejno. `bundles` w API
 pozwala wskazać konkretne artefakty klasyfikatorów bez modyfikowania aktywnych wskaźników.
+
+Qwen zachowuje dotychczasowe pola i dodatkowo zwraca wieloetykietowe `categories`
+ze stałego słownika zagrożeń oraz listę `limitations`. Bieżące odpowiedzi muszą
+spełniać rozszerzony schemat; stary format pozostaje czytelny dla istniejących
+raportów. W profilu pełnym przekazujemy ujednoliconą wiadomość oraz zwięzłe
+obserwacje techniczne, w `subject_body` wyłącznie temat i treść. Dane i odpowiedzi
+pośrednie są niezaufane. Wywołania [Ollama `/api/chat`](https://docs.ollama.com/api/chat)
+używają jednego klienta, JSON schema, bez narzędzi, bez wyświetlania toku rozumowania.
+Konserwatywny budżet bajtów systemu i wejścia pozostawia zapas na szablon i wyjście;
+przekroczenie budżetu oznacza błąd `input_limit`, nie ciche cięcie danych. To nie jest
+dokładny pomiar tokenizacji Qwen; zapisujemy licznik tokenów zwrócony przez serwer.
 EngineUnavailable dziedziczy po AnalysisError. Niedostępność oznacza brak
 usługi/modelu albo niemożność załadowania modelu; timeout i błędna odpowiedź
 mają status error. Błąd parsowania poprzedza uruchomienie obu silników.

@@ -5,6 +5,7 @@ timeout = 180
 metadata_timeout = 3
 context = 16384
 output_tokens = 1800
+input_reserve_tokens = 1024
 temperature = 0
 
 [keras]

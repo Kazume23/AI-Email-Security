@@ -21,6 +21,8 @@ VALID = {
     "evidence": ["Żądanie danych."],
     "explanation": "Próba wyłudzenia.",
     "recommendation": "Zweryfikuj nadawcę.",
+    "categories": ["credential_theft"],
+    "limitations": ["Brak niezależnej weryfikacji."],
 }
 
 
@@ -66,12 +68,23 @@ class ReaderTests(unittest.TestCase):
 class ModelTests(unittest.TestCase):
     def test_validation(self):
         self.assertEqual(validate(VALID.copy()), VALID)
+        legacy = {
+            key: value
+            for key, value in VALID.items()
+            if key not in ("categories", "limitations")
+        }
+        self.assertEqual(validate(legacy), legacy)
+        with self.assertRaises(AnalysisError):
+            validate(legacy, require_extended=True)
         for changes in (
             {"risk": "high"},
             {"verdict": []},
             {"evidence": "text"},
             {"explanation": ""},
             {"extra": 1},
+            {"categories": ["unknown_category"]},
+            {"categories": ["phishing", "phishing"]},
+            {"limitations": [12]},
         ):
             with self.assertRaises(AnalysisError):
                 validate(dict(VALID, **changes))
@@ -181,6 +194,30 @@ class ModelTests(unittest.TestCase):
             response.read.return_value = raw
             with self.assertRaises(AnalysisError):
                 analyze_with_model(mail, [])
+
+    @patch("ai_email_security.ollama_client.request.build_opener")
+    def test_extended_structured_context_and_input_budget(self, build):
+        response = build.return_value.open.return_value.__enter__.return_value
+        response.read.return_value = json.dumps(
+            {"done": True, "message": {"content": json.dumps(VALID)}}
+        ).encode()
+        result = analyze((SAMPLES / "safe.eml").read_bytes())
+        request = build.return_value.open.call_args.args[0]
+        payload = json.loads(request.data)
+        data = json.loads(payload["messages"][1]["content"])
+        self.assertIn("technical", data)
+        self.assertNotIn("rule_signals", data)
+        self.assertIn("categories", payload["format"]["required"])
+        self.assertEqual(result["analysis"], VALID)
+        diagnostics = {}
+        build.reset_mock()
+        with self.assertRaises(AnalysisError) as caught:
+            analyze_with_model({"text": "x" * 20000}, [], diagnostics=diagnostics)
+        self.assertEqual(caught.exception.code, "input_limit")
+        self.assertGreater(
+            diagnostics["input_bytes"], diagnostics["input_budget_bytes"]
+        )
+        build.assert_not_called()
 
     @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
     def test_report_export(self, model):

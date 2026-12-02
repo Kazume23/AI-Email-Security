@@ -37,6 +37,8 @@ def capture_result(engine, model, input_profile, run):
         score=None,
         thresholds=None,
         evidence=None,
+        categories=None,
+        analysis_limitations=None,
         explanation=None,
         recommendation=None,
         limitations=None,
@@ -55,6 +57,8 @@ def capture_result(engine, model, input_profile, run):
             verdict=analysis["verdict"],
             risk=analysis["risk"],
             evidence=analysis.get("evidence"),
+            categories=analysis.get("categories"),
+            analysis_limitations=analysis.get("limitations"),
             explanation=analysis.get("explanation"),
             recommendation=analysis.get("recommendation"),
             score=report.get("score"),
@@ -81,7 +85,14 @@ def capture_result(engine, model, input_profile, run):
     return item
 
 
-def run_engine(mail, signals, engine, input_profile="existing_systems", bundle_id=None):
+def run_engine(
+    mail,
+    signals,
+    engine,
+    input_profile="existing_systems",
+    bundle_id=None,
+    technical=None,
+):
     adapter = ENGINES[engine]
 
     def run():
@@ -92,6 +103,7 @@ def run_engine(mail, signals, engine, input_profile="existing_systems", bundle_i
             engine,
             language=mail.get("language"),
             bundle_id=bundle_id,
+            technical=None if input_profile == "subject_body" else technical,
         )
 
     profile = "subject_body" if input_profile == "subject_body" else adapter["input"]
@@ -129,7 +141,9 @@ def compare_prepared(
         validate_bundle_selection(engine, bundle_id)
     started = perf_counter()
     results = {
-        engine: run_engine(mail, signals, engine, input_profile, bundles.get(engine))
+        engine: run_engine(
+            mail, signals, engine, input_profile, bundles.get(engine), technical
+        )
         for engine in selected
     }
     successful = [item for item in results.values() if item["status"] == "success"]
