@@ -21,6 +21,8 @@ log_backups = 3
 
 [limits]
 file_bytes = 5242880
+batch_files = 10
+batch_bytes = 15728640
 text_chars = 16000
 response_bytes = 1048576
 

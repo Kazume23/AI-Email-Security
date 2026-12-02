@@ -75,7 +75,7 @@ def read_text(subject, body):
 
 
 def read_eml(raw):
-    if not raw or len(raw) > MAX_BYTES:
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_BYTES:
         raise InputError("Plik jest pusty lub przekracza limit 5 MB.")
     try:
         msg = BytesParser(policy=policy.default).parsebytes(raw)

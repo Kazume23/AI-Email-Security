@@ -2,13 +2,53 @@ import unittest
 from unittest.mock import patch
 
 from ai_email_security.analyzer import analyze_text
+from ai_email_security.batch import analyze_batch
 from ai_email_security.comparison import compare_text
-from ai_email_security.eml_reader import InputError, MAX_TEXT, read_text
+from ai_email_security.eml_reader import InputError, MAX_BYTES, MAX_TEXT, read_text
+from ai_email_security.config import SETTINGS
+from ai_email_security.ollama_client import EngineUnavailable
 from ai_email_security.rules import find_signals
 from tests.test_demo import VALID
 
 
 class InputTests(unittest.TestCase):
+    def test_batch_is_bounded_and_isolates_failures(self):
+        files = [
+            b"Subject: A\n\nHello",
+            b"",
+            b"Subject: C\n\nHello",
+            b"Subject: D\n\nHello",
+        ]
+        responses = [
+            {"analysis": VALID},
+            EngineUnavailable("private"),
+            {"analysis": VALID},
+        ]
+        with patch("ai_email_security.batch.analyze", side_effect=responses) as model:
+            report = analyze_batch(files, analyze_one=model)
+        self.assertEqual(
+            [item["status"] for item in report["results"]],
+            ["completed", "rejected", "unavailable", "completed"],
+        )
+        self.assertEqual(
+            [call.args[0] for call in model.call_args_list],
+            [files[0], files[2], files[3]],
+        )
+        self.assertNotIn("private", str(report))
+        self.assertEqual(report["statuses"]["completed"], 2)
+
+    def test_batch_preflight_does_not_run_models_on_excessive_requests(self):
+        model = unittest.mock.Mock(return_value={"analysis": VALID})
+        with patch.dict(SETTINGS["limits"], {"batch_files": 2, "batch_bytes": 6}):
+            for files in ([], [b"x"] * 3, [b"1234", b"5678"], b"not a batch"):
+                with self.assertRaises(InputError):
+                    analyze_batch(files, analyze_one=model)
+        model.assert_not_called()
+        with patch.dict(SETTINGS["limits"], {"batch_bytes": MAX_BYTES * 2}):
+            report = analyze_batch([b"x" * (MAX_BYTES + 1), b"ok"], analyze_one=model)
+        self.assertEqual(report["results"][0]["status"], "rejected")
+        model.assert_called_once_with(b"ok")
+
     def test_pasted_text_uses_shared_structure(self):
         mail = read_text(
             "Spotkanie", "Dzień dobry, zażółć gęślą jaźń. https://example.invalid/info"
