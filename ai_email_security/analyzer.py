@@ -24,7 +24,8 @@ def analyze_message(mail, engine="qwen"):
     return analyze_prepared(mail, find_signals(mail), engine)
 
 
-def analyze_prepared(mail, signals, engine):
+def analyze_prepared(mail, signals, engine, *, language=None):
+    language = mail.get("language") if language is None else language
     if engine == "keras":
         from .keras_diagnostics import (
             new_record,
@@ -38,7 +39,7 @@ def analyze_prepared(mail, signals, engine):
             started = perf_counter()
             record = new_record()
             try:
-                report = _analyze(mail, signals, engine)
+                report = _analyze(mail, signals, engine, language)
             except Exception as exc:
                 error_record(record, exc, started)
                 raise
@@ -52,7 +53,7 @@ def analyze_prepared(mail, signals, engine):
             report["diagnostics"] = diagnostics
             write_log(diagnostics)
             return report
-    return _analyze(mail, signals, engine)
+    return _analyze(mail, signals, engine, language)
 
 
 def qwen_adapter(mail, signals):
@@ -76,13 +77,22 @@ ENGINES = {
 }
 
 
-def _analyze(mail, signals, engine):
+def _analyze(mail, signals, engine, language):
     result, details = ENGINES[engine]["run"](mail, signals)
     limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Nie skanowano zawartości załączników ani stron docelowych."
     if mail.get("input_kind") == "pasted":
         limitations += (
             " Przy wklejonej treści nagłówki i metadane załączników są niedostępne."
         )
+    if language is not None:
+        details["language"] = language
+        if engine == "keras":
+            supported = details.get("training_languages", ["en"])
+            details["language_scope"] = (
+                "training_scope" if language["code"] in supported else "limited"
+            )
+            if details["language_scope"] == "limited":
+                limitations += " Język wiadomości wykracza poza potwierdzony zakres danych treningowych modelu lub pozostaje niepewny. Wynik ma charakter ograniczony."
     return {
         "version": __version__,
         "engine": engine,

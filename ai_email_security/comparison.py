@@ -84,7 +84,9 @@ def run_engine(mail, signals, engine, input_profile="existing_systems"):
 
     def run():
         model_mail, model_signals = engine_input(mail, signals, adapter, input_profile)
-        return analyze_prepared(model_mail, model_signals, engine)
+        return analyze_prepared(
+            model_mail, model_signals, engine, language=mail.get("language")
+        )
 
     profile = "subject_body" if input_profile == "subject_body" else adapter["input"]
     return capture_result(engine, adapter["model"], profile, run)
@@ -120,6 +122,7 @@ def compare_prepared(
         "parsing_seconds": parsing_seconds,
         "total_seconds": parsing_seconds + perf_counter() - started,
         "results": results,
+        "language": mail.get("language"),
         "rule_signals": signals,
         "agreement": len({item["verdict"] for item in successful}) == 1
         if len(successful) == len(results) and len(results) > 1

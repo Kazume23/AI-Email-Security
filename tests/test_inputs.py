@@ -7,11 +7,52 @@ from ai_email_security.comparison import compare_text
 from ai_email_security.eml_reader import InputError, MAX_BYTES, MAX_TEXT, read_text
 from ai_email_security.config import SETTINGS
 from ai_email_security.ollama_client import EngineUnavailable
+from ai_email_security.language import detect_language
 from ai_email_security.rules import find_signals
 from tests.test_demo import VALID
 
 
 class InputTests(unittest.TestCase):
+    def test_language_detection_does_not_force_pl_or_en(self):
+        english = (
+            "This is an ordinary email about tomorrow morning and the meeting schedule."
+        )
+        polish = "Dzień dobry, chciałbym potwierdzić spotkanie jutro rano i omówić plan dnia."
+        french = "Bonjour, merci de me confirmer la réunion prévue demain matin."
+        for text, code in (
+            (english, "en"),
+            (polish, "pl"),
+            (french, "other"),
+            ("Hello", "unknown"),
+            (f"{english}\n{polish}", "mixed"),
+        ):
+            with self.subTest(code=code):
+                self.assertEqual(detect_language("", text)["code"], code)
+        self.assertIn("chciałbym", read_text("", polish)["text"])
+
+    @patch(
+        "ai_email_security.keras_client.analyze_with_keras",
+        return_value=(VALID, {"model": "old", "training_languages": ["en"]}),
+    )
+    def test_language_scope_is_explicit_for_english_only_artifacts(self, model):
+        report = analyze_text(
+            "Spotkanie",
+            "Dzień dobry, chciałbym potwierdzić spotkanie jutro rano i omówić plan dnia.",
+            engine="keras",
+        )
+        self.assertEqual(report["language"]["code"], "pl")
+        self.assertEqual(report["language_scope"], "limited")
+        self.assertIn("ograniczony", report["limitations"])
+        compared = compare_text(
+            "Spotkanie",
+            "Dzień dobry, chciałbym potwierdzić spotkanie jutro rano i omówić plan dnia.",
+            engines=["keras"],
+            input_profile="subject_body",
+        )
+        self.assertEqual(
+            compared["results"]["keras"]["report"]["language_scope"], "limited"
+        )
+
     def test_batch_is_bounded_and_isolates_failures(self):
         files = [
             b"Subject: A\n\nHello",

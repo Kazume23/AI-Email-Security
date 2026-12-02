@@ -5,6 +5,7 @@ from email.parser import BytesParser
 from html.parser import HTMLParser
 
 from .config import SETTINGS
+from .language import detect_language
 
 MAX_BYTES = SETTINGS["limits"]["file_bytes"]
 MAX_TEXT = SETTINGS["limits"]["text_chars"]
@@ -48,12 +49,17 @@ class HTMLText(HTMLParser):
 
 def normalized_message(headers, body, links=(), attachments=(), *, input_kind):
     body = body.strip()
+    if len(body) + len(str(headers.get("Subject", ""))) > MAX_TEXT:
+        raise InputError(
+            f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
+        )
     result = {
         "headers": {name: str(headers.get(name, "")) for name in HEADER_NAMES},
         "text": body,
         "links": sorted(set(links) | set(re.findall(r"https?://[^\s<>\"\']+", body))),
         "attachments": list(attachments),
         "input_kind": input_kind,
+        "language": detect_language(str(headers.get("Subject", "")), body),
     }
     if len(json.dumps(result, ensure_ascii=False)) > MAX_TEXT:
         raise InputError(

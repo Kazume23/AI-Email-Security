@@ -10,6 +10,12 @@ temperature = 0
 [keras]
 bundle = "current"
 
+[language]
+minimum_words = 4
+minimum_letters = 20
+minimum_confidence = 0.75
+segment_limit = 12
+
 [diagnostics]
 enabled = true
 save_logs = true
