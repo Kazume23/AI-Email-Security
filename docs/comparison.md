@@ -12,6 +12,13 @@ porównanie, pełny przebieg lub wariant wieloagentowy. Wybór kompletnego artef
 Keras/XGBoost dotyczy tylko danego żądania; jego zgodność jest weryfikowana
 podczas wczytywania, a wskaźnik `current.json` pozostaje bez zmian.
 
+Widoczne komunikaty postępu pochodzą ze zdarzeń wykonywanej analizy: odczyt,
+rozpoznanie języka, reguły, wczytanie i inferencja klasyfikatorów, wywołania Qwen
+oraz raport. Niedostępny etap nie jest pokazywany jako poprawna predykcja.
+W trybie badawczym diagnostyka wpływu fragmentów korzysta z przygotowanej wiadomości
+w pamięci i konkretnego artefaktu Keras wraz z hashem zapisanym w raporcie,
+nie ze zmienionego później modelu domyślnego.
+
 ## Architektura
 
 analyze(raw, engine=...) zachowuje dotychczasowy raport i wyjątki.

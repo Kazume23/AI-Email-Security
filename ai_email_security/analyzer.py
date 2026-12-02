@@ -4,7 +4,7 @@ from . import __version__
 from .eml_reader import read_eml, read_text
 from .rules import inspect_technical
 from .signals import signal_descriptions
-from .ollama_client import analyze_with_model, MODEL
+from .ollama_client import AnalysisError, analyze_with_model, MODEL
 from .progress import step
 
 
@@ -84,6 +84,8 @@ def analyze_prepared(
                 )
             except Exception as exc:
                 error_record(record, exc, started)
+                if isinstance(exc, AnalysisError):
+                    exc.diagnostics = {**exc.diagnostics, **record}
                 raise
             diagnostics = report.get("diagnostics", {})
             diagnostics.update(record)

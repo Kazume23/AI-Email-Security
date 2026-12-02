@@ -96,3 +96,17 @@ def run_one(
                 "analysis_seconds": item["seconds"],
             }
     return report, None, session.mail
+
+
+def report_status(report, error=None):
+    if report is None or error is not None:
+        return "incomplete"
+    if report.get("schema_version") == "comparison-v1":
+        successful = sum(
+            item["status"] == "success" for item in report["results"].values()
+        )
+        if not successful:
+            return "incomplete"
+        if successful < len(report["results"]):
+            return "limited"
+    return report.get("status", "completed")

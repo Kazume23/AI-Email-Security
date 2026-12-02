@@ -145,7 +145,7 @@ def rule_summary(signals):
     }
 
 
-def influence(mail, expected_model, expected_score):
+def influence(mail, expected_model, expected_score, *, expected_hash=None):
     from .keras_client import load_bundle, predict_scores
     from .ollama_client import AnalysisError
 
@@ -153,7 +153,7 @@ def influence(mail, expected_model, expected_score):
         "text_influence_enabled", True
     ):
         raise AnalysisError("Analiza wpływu fragmentów jest wyłączona.")
-    model, metadata = load_bundle()
+    model, metadata = load_bundle(expected_model, expected_hash=expected_hash)
     if metadata["model_id"] != expected_model:
         raise AnalysisError(
             "Załadowany model zmienił się. Ponownie przeanalizuj wiadomość."

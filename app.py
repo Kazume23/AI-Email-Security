@@ -7,14 +7,16 @@ from ai_email_security.analyzer import ENGINES
 from ai_email_security.eml_reader import InputError
 from ai_email_security.ollama_client import error_details
 from ai_email_security.reputation import NOTICE
+from ai_email_security.ui_progress import AnalysisProgress, render_saved_progress
 from ai_email_security.ui_results import (
     ENGINE_LABELS,
-    render_qwen_diagnostics,
+    render_error_diagnostics,
     render_report,
 )
 from ai_email_security.ui_workflow import (
     CONFIGURED,
     available_bundles,
+    report_status,
     requested_bundle,
     run_one,
 )
@@ -88,7 +90,13 @@ def read_input():
 
 
 def clear_results():
-    for key in ("report", "analysis_error", "prepared_mail"):
+    for key in (
+        "report",
+        "analysis_error",
+        "prepared_mail",
+        "progress_events",
+        "progress_status",
+    ):
         st.session_state.pop(key, None)
 
 
@@ -139,22 +147,24 @@ if st.session_state.get("request_key") != request_key:
     clear_results()
 st.session_state["request_key"] = request_key
 
-if st.button(
+submitted = st.button(
     "Analizuj",
     disabled=not ready or (engine == "compare" and not compared),
     type="primary",
-):
+)
+if submitted:
     clear_results()
+    progress = AnalysisProgress()
     try:
-        with st.spinner("Trwa lokalna analiza wiadomości…"):
-            report, error, mail = run_one(
-                kind,
-                content,
-                engine,
-                bundles=bundles,
-                compare_engines=compared,
-                reputation=reputation,
-            )
+        report, error, mail = run_one(
+            kind,
+            content,
+            engine,
+            bundles=bundles,
+            compare_engines=compared,
+            reputation=reputation,
+            progress=progress,
+        )
         st.session_state["report"] = report
         st.session_state["analysis_error"] = error
         st.session_state["prepared_mail"] = mail
@@ -165,12 +175,23 @@ if st.button(
         }
     except Exception as exc:
         st.session_state["analysis_error"] = error_details(exc)
+    finally:
+        status = report_status(
+            st.session_state.get("report"), st.session_state.get("analysis_error")
+        )
+        st.session_state["progress_events"] = progress.events
+        st.session_state["progress_status"] = status
+        progress.finish(status)
+elif st.session_state.get("progress_events"):
+    render_saved_progress(
+        st.session_state["progress_events"], st.session_state["progress_status"]
+    )
 
 error = st.session_state.get("analysis_error")
 if error:
     st.error(f"Analiza nie została ukończona. {error['message']} ({error['code']})")
-    if research and engine == "qwen":
-        render_qwen_diagnostics(error.get("diagnostics"))
+    if research:
+        render_error_diagnostics(engine, error)
 
 report = st.session_state.get("report")
 if report:

@@ -159,25 +159,26 @@ def compare_prepared(
         )
         for engine in selected
     }
-    successful = [item for item in results.values() if item["status"] == "success"]
-    return {
-        "schema_version": "comparison-v1",
-        "code_version": __version__,
-        "comparison_id": uuid4().hex,
-        "analyzed_at": datetime.now(timezone.utc).isoformat(),
-        "parsing_seconds": parsing_seconds,
-        "total_seconds": parsing_seconds + perf_counter() - started,
-        "results": results,
-        "language": mail.get("language"),
-        "rule_signals": signals,
-        "technical": technical,
-        "agreement": len({item["verdict"] for item in successful}) == 1
-        if len(successful) == len(results) and len(results) > 1
-        else None,
-        "comparison_scope": "shared_subject_body"
-        if input_profile == "subject_body"
-        else "existing_systems_different_inputs",
-    }
+    with step(progress, "report"):
+        successful = [item for item in results.values() if item["status"] == "success"]
+        return {
+            "schema_version": "comparison-v1",
+            "code_version": __version__,
+            "comparison_id": uuid4().hex,
+            "analyzed_at": datetime.now(timezone.utc).isoformat(),
+            "parsing_seconds": parsing_seconds,
+            "total_seconds": parsing_seconds + perf_counter() - started,
+            "results": results,
+            "language": mail.get("language"),
+            "rule_signals": signals,
+            "technical": technical,
+            "agreement": len({item["verdict"] for item in successful}) == 1
+            if len(successful) == len(results) and len(results) > 1
+            else None,
+            "comparison_scope": "shared_subject_body"
+            if input_profile == "subject_body"
+            else "existing_systems_different_inputs",
+        }
 
 
 def compare(

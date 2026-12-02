@@ -148,7 +148,10 @@ def render_keras_diagnostics(report, mail, key):
             try:
                 with st.spinner("Sprawdzanie wariantów wiadomości…"):
                     report["text_influence"] = influence(
-                        mail, report["model"], report["score"]
+                        mail,
+                        report["model"],
+                        report["score"],
+                        expected_hash=report.get("model_sha256"),
                     )
             except (AnalysisError, ValueError, RuntimeError):
                 st.error("Diagnostyka fragmentów nie została ukończona.")
@@ -201,6 +204,18 @@ def render_item_diagnostics(name, item):
         )
     elif item["engine"] == "xgboost" and diagnostics:
         with st.expander("Diagnostyka XGBoost"):
+            st.json(diagnostics)
+    elif item["engine"] == "keras" and item["status"] != "success" and diagnostics:
+        with st.expander("Diagnostyka błędu Keras"):
+            st.json(diagnostics)
+
+
+def render_error_diagnostics(engine, error):
+    diagnostics = error.get("diagnostics")
+    if engine == "qwen":
+        render_qwen_diagnostics(diagnostics)
+    elif diagnostics:
+        with st.expander(f"Diagnostyka błędu {ENGINE_LABELS.get(engine, engine)}"):
             st.json(diagnostics)
 
 

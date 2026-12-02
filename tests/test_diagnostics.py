@@ -144,9 +144,12 @@ class DiagnosticsTests(unittest.TestCase):
         score = float(model(tf.constant(["Hello Friend. Pay now!"])).numpy().ravel()[0])
         with patch(
             "ai_email_security.keras_client.load_bundle", return_value=(model, metadata)
-        ):
+        ) as load:
             with patch.object(diagnostic, "options", return_value={"max_fragments": 1}):
-                result = diagnostic.influence(mail(), "synthetic", score)
+                result = diagnostic.influence(
+                    mail(), "synthetic", score, expected_hash="a" * 64
+                )
+                load.assert_called_once_with("synthetic", expected_hash="a" * 64)
                 self.assertEqual(result["variants_evaluated"], 1)
                 self.assertEqual(result["fragments"][0]["kind"], "subject")
             with self.assertRaises(AnalysisError):

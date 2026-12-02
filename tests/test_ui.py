@@ -1,3 +1,4 @@
+import json
 import unittest
 from streamlit.testing.v1 import AppTest
 from pathlib import Path
@@ -133,11 +134,21 @@ class UITests(unittest.TestCase):
             self.assertIn("xgboost", report["missing_stages"])
             self.assertTrue(app.warning)
             self.assertTrue(app.get("download_button"))
+            events = app.session_state["progress_events"]
+            steps = [(event["stage"], event["status"]) for event in events]
+            self.assertIn(("read_email", "running"), steps)
+            self.assertIn(("xgboost", "unavailable"), steps)
+            self.assertIn(("qwen_final", "success"), steps)
+            self.assertEqual(steps[-1], ("report", "success"))
+            self.assertEqual(app.session_state["progress_status"], "limited")
+            self.assertNotIn("We meet tomorrow", json.dumps(events))
             app.text_area[0].set_value("Edited.").run()
             self.assertNotIn("report", app.session_state)
             self.assertNotIn("prepared_mail", app.session_state)
+            self.assertNotIn("progress_events", app.session_state)
 
     def test_research_explicit_bundle_and_uploaded_message(self):
+        from ai_email_security.eml_reader import read_eml
         from tests.test_demo import VALID
 
         with (
@@ -147,8 +158,26 @@ class UITests(unittest.TestCase):
             ),
             patch(
                 "ai_email_security.keras_client.analyze_with_keras",
-                return_value=(VALID, {"model": "test-bundle"}),
+                return_value=(
+                    VALID,
+                    {
+                        "model": "test-bundle",
+                        "score": 0.6,
+                        "thresholds": {"low": 0.3, "high": 0.8},
+                        "model_sha256": "a" * 64,
+                    },
+                ),
             ) as model,
+            patch("ai_email_security.pipeline.read_eml", wraps=read_eml) as parser,
+            patch(
+                "ai_email_security.keras_diagnostics.influence",
+                return_value={
+                    "limitations": "Test",
+                    "fragments": [],
+                    "variants_evaluated": 0,
+                    "fragments_skipped": 0,
+                },
+            ) as influence,
         ):
             app = start_app(research=True)
             app.selectbox[0].select("keras").run()
@@ -164,8 +193,34 @@ class UITests(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertEqual(app.session_state["report"]["model"], "test-bundle")
             self.assertEqual(model.call_args.args[1], "test-bundle")
+            button = next(
+                item for item in app.button if item.label == "Zbadaj wpływ fragmentów"
+            )
+            self.assertFalse(button.disabled)
+            button.click().run()
+            self.assertFalse(app.exception)
+            influence.assert_called_once()
+            self.assertEqual(influence.call_args.args[1:], ("test-bundle", 0.6))
+            self.assertEqual(influence.call_args.kwargs["expected_hash"], "a" * 64)
+            parser.assert_called_once()
             app.checkbox[0].set_value(True).run()
             self.assertNotIn("report", app.session_state)
+
+    def test_bad_input_displays_actual_failed_stage(self):
+        with patch("ai_email_security.pipeline.run_engine") as engine:
+            app = start_app()
+            app.file_uploader[0].set_value(
+                ("invalid.eml", b"no headers", "message/rfc822")
+            ).run()
+            app.button[0].click().run()
+        self.assertFalse(app.exception)
+        engine.assert_not_called()
+        self.assertEqual(app.session_state["progress_status"], "incomplete")
+        self.assertEqual(
+            app.session_state["progress_events"][-1]["stage"], "read_email"
+        )
+        self.assertEqual(app.session_state["progress_events"][-1]["status"], "error")
+        self.assertTrue(app.error)
 
     def test_research_agents_show_separate_roles(self):
         from tests.test_demo import VALID
