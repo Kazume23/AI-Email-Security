@@ -1,11 +1,11 @@
 import json
-import re
 from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
 
 from .config import SETTINGS
 from .language import detect_language
+from .url_analysis import discover_http_urls, visible_hostname
 
 MAX_BYTES = SETTINGS["limits"]["file_bytes"]
 MAX_TEXT = SETTINGS["limits"]["text_chars"]
@@ -33,36 +33,80 @@ class HTMLText(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.text, self.links, self.hidden = [], [], 0
+        self.link_labels, self.anchor, self.unlinked_text = [], None, []
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style"):
             self.hidden += 1
+        if self.hidden:
+            return
         if tag in ("p", "br", "div", "li"):
             self.text.append("\n")
+            if self.anchor is None:
+                self.unlinked_text.append("\n")
         if tag == "a":
-            self.links.extend(v for k, v in attrs if k == "href" and v)
+            self.finish_anchor()
+            target = next(
+                (value for name, value in attrs if name == "href" and value), None
+            )
+            if target:
+                self.links.append(target)
+                self.unlinked_text.append("\n")
+                self.anchor = (target, [])
 
     def handle_endtag(self, tag):
         if tag in ("script", "style") and self.hidden:
             self.hidden -= 1
+        elif tag == "a" and not self.hidden:
+            self.finish_anchor()
 
     def handle_data(self, data):
         if not self.hidden:
             self.text.append(data)
+            if self.anchor is not None:
+                self.anchor[1].append(data)
+            else:
+                self.unlinked_text.append(data)
+
+    def finish_anchor(self):
+        if self.anchor is not None:
+            target, fragments = self.anchor
+            visible = visible_hostname("".join(fragments))
+            if visible:
+                self.link_labels.append({"target": target, "visible_host": visible})
+            self.anchor = None
+            self.unlinked_text.append("\n")
+
+    def close(self):
+        super().close()
+        self.finish_anchor()
+        self.links.extend(discover_http_urls("".join(self.unlinked_text)))
 
 
-def normalized_message(headers, body, links=(), attachments=(), *, input_kind):
+def normalized_message(
+    headers, body, links=(), attachments=(), *, input_kind, link_labels=()
+):
     body = body.strip()
     if len(body) + len(str(headers.get("Subject", ""))) > MAX_TEXT:
         raise InputError(
             f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
         )
     values, counts = normalized_headers(headers)
+    all_links = set(links) | set(discover_http_urls(values["Subject"]))
+    if input_kind == "pasted":
+        all_links.update(discover_http_urls(body))
+    all_links = sorted(all_links)
+    if (
+        len(all_links) > SETTINGS["urls"]["max_links"]
+        or len(link_labels) > SETTINGS["urls"]["max_links"]
+    ):
+        raise InputError("Wiadomość zawiera zbyt wiele odnośników do analizy.")
     result = {
         "headers": values,
         "header_counts": counts,
         "text": body,
-        "links": sorted(set(links) | set(re.findall(r"https?://[^\s<>\"\']+", body))),
+        "links": all_links,
+        "link_labels": list(link_labels),
         "attachments": list(attachments),
         "input_kind": input_kind,
         "language": detect_language(str(headers.get("Subject", "")), body),
@@ -106,7 +150,7 @@ def read_eml(raw):
         msg = BytesParser(policy=policy.default).parsebytes(raw)
         if not list(msg.keys()) or any(p.defects for p in msg.walk()):
             raise InputError("Uszkodzony lub nieprawidłowy plik EML.")
-        texts, links, attachments = [], [], []
+        texts, links, attachments, link_labels = [], [], [], []
 
         def visit(part):
             if (
@@ -133,13 +177,22 @@ def read_eml(raw):
                 if part.get_content_type() == "text/html":
                     parser = HTMLText()
                     parser.feed(body)
+                    parser.close()
                     links.extend(parser.links)
+                    link_labels.extend(parser.link_labels)
                     body = "".join(parser.text)
+                else:
+                    links.extend(discover_http_urls(body))
                 texts.append(body)
 
         visit(msg)
         return normalized_message(
-            msg, "\n".join(texts), links, attachments, input_kind="eml"
+            msg,
+            "\n".join(texts),
+            links,
+            attachments,
+            input_kind="eml",
+            link_labels=link_labels,
         )
     except InputError:
         raise

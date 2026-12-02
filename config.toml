@@ -50,6 +50,12 @@ batch_bytes = 15728640
 text_chars = 16000
 response_bytes = 1048576
 
+[urls]
+max_links = 100
+long_chars = 200
+encoded_segments = 8
+query_fields = 100
+
 [paths]
 data = "data"
 models = "models"

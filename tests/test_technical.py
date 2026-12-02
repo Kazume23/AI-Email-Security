@@ -1,10 +1,61 @@
 import unittest
+from unittest.mock import patch
 
 from ai_email_security.eml_reader import read_eml, read_text
 from ai_email_security.rules import inspect_technical
+from ai_email_security.config import SETTINGS
+from ai_email_security.eml_reader import InputError
+from ai_email_security.url_analysis import suffix_extractor
 
 
 class TechnicalTests(unittest.TestCase):
+    def test_html_visible_domain_differs_without_network_requests(self):
+        raw = b'Content-Type: text/html\nSubject: Topic\n\n<a href="https://files.example.org/info">https://example.com</a>'
+        suffix_extractor.cache_clear()
+        with (
+            patch(
+                "requests.sessions.Session.request",
+                side_effect=AssertionError("network"),
+            ),
+            patch("urllib.request.urlopen", side_effect=AssertionError("network")),
+        ):
+            mail = read_eml(raw)
+            result = inspect_technical(mail)
+        self.assertEqual(mail["links"], ["https://files.example.org/info"])
+        item = result["urls"]["items"][0]
+        self.assertEqual(item["host"], "files.example.org")
+        self.assertEqual(item["registered_domain"], "example.org")
+        self.assertEqual(item["subdomain"], "files")
+        self.assertEqual(item["visible_hosts"], ["example.com"])
+        self.assertIn(
+            "url.visible_target_mismatch", {item["id"] for item in result["signals"]}
+        )
+
+    def test_structural_url_indicators_do_not_expose_private_parameters(self):
+        message = read_text(
+            "Links",
+            "http://192.0.2.1/info https://name:PRIVATE@example.invalid/?ref=https%3A%2F%2Fexample.test&token=PRIVATE https://żółć.invalid",
+        )
+        result = inspect_technical(message)
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertTrue(
+            {"url.ip_host", "url.userinfo", "url.nested_destination", "url.idn"}
+            <= {item["id"] for item in result["signals"]}
+        )
+        self.assertEqual(result["urls"]["status"], "local_only")
+
+    def test_invalid_relative_and_excessive_links(self):
+        raw = b'Content-Type: text/html\nSubject: Topic\n\n<a href="http://">Bad</a><a href="/info">Local</a>'
+        result = inspect_technical(read_eml(raw))
+        self.assertEqual(
+            {item["status"] for item in result["urls"]["items"]},
+            {"invalid", "relative_or_unrecognized"},
+        )
+        self.assertEqual([item["id"] for item in result["signals"]], ["url.invalid"])
+        with patch.dict(SETTINGS["urls"], {"max_links": 1}):
+            with self.assertRaises(InputError):
+                read_text("Topic", "https://example.invalid https://example.test")
+
     def test_authentication_headers_are_declared_not_verified(self):
         mail = read_eml(
             b"Subject: Topic\nAuthentication-Results: mx.example.invalid; spf=pass; dkim=pass; dmarc=pass\nDKIM-Signature: v=1; d=example.invalid; s=example; b=example\n\nHello"
