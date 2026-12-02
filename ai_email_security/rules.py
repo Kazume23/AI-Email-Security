@@ -1,11 +1,14 @@
 from pathlib import PurePath
 
+from .authentication import inspect_authentication
 from .header_analysis import inspect_headers
 from .signals import signal, signal_descriptions
 
 
 def inspect_technical(mail):
     headers, signals = inspect_headers(mail)
+    authentication, auth_signals = inspect_authentication(mail)
+    signals.extend(auth_signals)
     for attachment in mail.get("attachments", []):
         if PurePath(attachment["name"]).suffix.lower() in {
             ".exe",
@@ -29,7 +32,7 @@ def inspect_technical(mail):
                     "Sprawdzono tylko rozszerzenie; nie wykonano zawartości ani skanowania malware.",
                 )
             )
-    return {"headers": headers, "signals": signals}
+    return {"headers": headers, "authentication": authentication, "signals": signals}
 
 
 def find_signals(mail):
