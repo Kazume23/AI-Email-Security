@@ -20,6 +20,18 @@ Trening nigdy nie zapisuje current.json. Każdy nowy model ma osobny katalog,
 metadane, sprawdzoną sumę SHA-256 i zapisany słownik. Model A jest przypięty
 identyfikatorem i hashem, nie aktualnym wskaźnikiem aplikacji.
 
+Osobny zatwierdzony profil z `prepare_corpus.py` można trenować przez
+`train_model.py --profile <profil> --dataset <katalog> --architecture conv1d --seed 42`.
+Wymagana jest jawna architektura i ziarno; nie miesza to badań z A/B/C.
+`evaluate_model.py --profile <profil> --experiment <raport-treningu> --dataset <katalog>`
+weryfikuje zamrożony artefakt i dopiero potem czyta odłożone zbiory.
+W tych profilach progi F2 / F1 są wybierane na walidacji. Minimalny warunek
+pilotażu: koszt `FP + 4*FN` niższy od obu naiwnych polityk (zawsze ostrzegaj /
+nigdy nie ostrzegaj), pełne pokrycie obu klas. Odzwierciedla to większą wagę
+przeoczenia ataku stosowaną w F2; nie jest to gwarancja produkcyjna i nie
+zastępuje oceny niezależnej oraz decyzji użytkownika. Nie uruchomiono właściwych
+treningów dodatkowych profili z powodu braku zaakceptowanych danych.
+
 ## Przyjęcie danych
 
 prepare_experiment.py uruchomiony bez parametrów wykonuje audyt dotychczasowych

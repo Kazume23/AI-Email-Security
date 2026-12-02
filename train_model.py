@@ -16,6 +16,7 @@ import numpy as np
 import tensorflow as tf
 
 from ai_email_security.config import SETTINGS, project_path
+from ai_email_security.evaluation import choose_thresholds, warning_quality
 from ai_email_security.experiment_metrics import constrained_thresholds
 from ai_email_security.experiments import git_state, library_versions
 from ai_email_security.keras_client import load_bundle, predict_scores
@@ -36,10 +37,16 @@ from prepare_experiment import (
     load_split,
     sha256_file,
 )
+from prepare_corpus import (
+    approved_profile_manifest,
+    assert_profile_disjoint,
+    load_profile_split,
+)
 
 
 ARCHITECTURES = ("average", "conv1d")
 FREEZE_SCHEMA = "keras-abc-v1"
+PROFILE_FREEZE_SCHEMA = "keras-profile-v1"
 
 
 def identifier():
@@ -187,8 +194,12 @@ def train_candidate(
     if any(row["status"] != "success" for row in rows):
         write_rows(output / f"{architecture}-{seed}-validation.jsonl", rows)
         raise ValueError("Candidate validation contains unsuccessful analyses")
-    thresholds = constrained_thresholds(
-        [row["label"] for row in rows], [row["score"] for row in rows], recall_floor
+    labels = [row["label"] for row in rows]
+    scores = [row["score"] for row in rows]
+    thresholds = (
+        choose_thresholds(labels, scores, settings["threshold_steps"])
+        if recall_floor is None
+        else constrained_thresholds(labels, scores, recall_floor)
     )
     metadata = {
         **common,
@@ -223,16 +234,7 @@ def frozen_model(metadata):
     }
 
 
-def run_training(folder, architecture, seed=None):
-    policy, settings = SETTINGS["experiment"], SETTINGS["training"]
-    if architecture not in (*ARCHITECTURES, "abc"):
-        raise ValueError("Unknown training architecture")
-    if (architecture == "abc" and seed is not None) or (
-        architecture != "abc" and seed not in policy["seeds"]
-    ):
-        raise ValueError(
-            "ABC uses all seeds; a single architecture requires an explicit preregistered seed"
-        )
+def validate_training_settings(policy, settings):
     if (
         policy["seeds"] != [42, 43, 44]
         or policy["sequence_lengths"] != [512, 1024, 2048]
@@ -243,6 +245,43 @@ def run_training(folder, architecture, seed=None):
         )
     if not 1 <= settings["epochs"] <= 20 or settings["patience"] != 3:
         raise ValueError("Invalid training budget")
+
+
+def common_metadata(experiment_id, manifest, manifest_hash, features, code):
+    policy = manifest.get("policy", {})
+    return {
+        "experiment_id": experiment_id,
+        "preprocessing": PREPROCESSING_VERSION,
+        "dataset_id": manifest["source_sha256"],
+        "dataset_manifest_sha256": manifest_hash,
+        "training_split_sha256": manifest["splits"]["train"]["sha256"],
+        "manifest": manifest,
+        "training_languages": policy.get("languages", ["en"]),
+        "training_data_origin": policy.get("data_origin", "real"),
+        "profile": manifest.get("profile", "real_en_abc"),
+        "vocabulary_sha256": features["vocabulary_sha256"],
+        "length_coverage": features["coverage"],
+        "tensorflow": tf.__version__,
+        "keras": tf.keras.__version__,
+        "numpy": np.__version__,
+        "python": sys.version.split()[0],
+        "code_commit": code["commit"],
+        "code_dirty": code["dirty"],
+        "code_diff_sha256": code["diff_sha256"],
+    }
+
+
+def run_training(folder, architecture, seed=None):
+    policy, settings = SETTINGS["experiment"], SETTINGS["training"]
+    if architecture not in (*ARCHITECTURES, "abc"):
+        raise ValueError("Unknown training architecture")
+    if (architecture == "abc" and seed is not None) or (
+        architecture != "abc" and seed not in policy["seeds"]
+    ):
+        raise ValueError(
+            "ABC uses all seeds; a single architecture requires an explicit preregistered seed"
+        )
+    validate_training_settings(policy, settings)
     folder = Path(folder).resolve()
     manifest = approved_manifest(folder)
     training, validation = (
@@ -291,23 +330,7 @@ def run_training(folder, architecture, seed=None):
             output / "features.json",
             {key: value for key, value in features.items() if key != "vocabulary"},
         )
-        common = {
-            "experiment_id": experiment_id,
-            "preprocessing": PREPROCESSING_VERSION,
-            "dataset_id": manifest["source_sha256"],
-            "dataset_manifest_sha256": manifest_hash,
-            "training_split_sha256": manifest["splits"]["train"]["sha256"],
-            "manifest": manifest,
-            "vocabulary_sha256": features["vocabulary_sha256"],
-            "length_coverage": features["coverage"],
-            "tensorflow": tf.__version__,
-            "keras": tf.keras.__version__,
-            "numpy": np.__version__,
-            "python": sys.version.split()[0],
-            "code_commit": code["commit"],
-            "code_dirty": code["dirty"],
-            "code_diff_sha256": code["diff_sha256"],
-        }
+        common = common_metadata(experiment_id, manifest, manifest_hash, features, code)
         combinations = (
             [(name, value) for name in ARCHITECTURES for value in policy["seeds"]]
             if architecture == "abc"
@@ -360,6 +383,87 @@ def run_training(folder, architecture, seed=None):
     return output
 
 
+def run_profile_training(folder, profile, architecture, seed):
+    policy, settings = SETTINGS["experiment"], SETTINGS["training"]
+    validate_training_settings(policy, settings)
+    if architecture not in ARCHITECTURES or seed not in policy["seeds"]:
+        raise ValueError(
+            "Additional profiles require a single architecture and preregistered seed"
+        )
+    folder = Path(folder).resolve()
+    manifest = approved_profile_manifest(folder, profile)
+    training, validation = (
+        load_profile_split(folder, manifest, name) for name in ("train", "validation")
+    )
+    assert_profile_disjoint({"train": training, "validation": validation})
+    manifest_hash = sha256_file(folder / "manifest.json")
+    tf.config.threading.set_intra_op_parallelism_threads(settings["cpu_threads"])
+    tf.config.threading.set_inter_op_parallelism_threads(2)
+    experiment_id = identifier()
+    output = project_path("reports") / "keras" / experiment_id
+    output.mkdir(parents=True, exist_ok=False)
+    code = git_state()
+    write_json(
+        output / "run.json",
+        {
+            "experiment_id": experiment_id,
+            "dataset_manifest_sha256": manifest_hash,
+            "architecture": architecture,
+            "seed": seed,
+            "profile": profile,
+            "policy": manifest["policy"],
+            "settings": settings,
+            "code": code,
+            "libraries": library_versions(),
+        },
+    )
+    try:
+        features = fit_vocabulary(
+            training, settings, policy["sequence_lengths"], policy["length_coverage"]
+        )
+        write_json(
+            output / "features.json",
+            {key: value for key, value in features.items() if key != "vocabulary"},
+        )
+        common = common_metadata(experiment_id, manifest, manifest_hash, features, code)
+        metadata = train_candidate(
+            training,
+            validation,
+            architecture,
+            seed,
+            settings,
+            features,
+            common,
+            None,
+            output,
+        )
+        frozen = frozen_model(metadata)
+        write_json(output / f"{architecture}-{seed}.json", frozen)
+        write_json(
+            output / "profile-selection.json",
+            {
+                "schema_version": PROFILE_FREEZE_SCHEMA,
+                "status": "frozen",
+                "experiment_id": experiment_id,
+                "profile": profile,
+                "dataset_manifest_sha256": manifest_hash,
+                "model": frozen,
+                "validation_quality": warning_quality(frozen["validation"]),
+                "frozen_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        write_json(
+            output / "completed.json",
+            {"models": [frozen["model_id"]], "active_model_changed": False},
+        )
+    except Exception as exc:
+        write_json(output / "failed.json", {"error_code": type(exc).__name__})
+        raise
+    print("Experiment:", output)
+    print("Active model unchanged.")
+    return output
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Train approved experimental Keras models without activation"
@@ -369,8 +473,12 @@ def main():
         "--architecture", required=True, choices=(*ARCHITECTURES, "abc")
     )
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--profile", choices=tuple(SETTINGS["corpus_profiles"]))
     args = parser.parse_args()
-    run_training(args.dataset, args.architecture, args.seed)
+    if args.profile:
+        run_profile_training(args.dataset, args.profile, args.architecture, args.seed)
+    else:
+        run_training(args.dataset, args.architecture, args.seed)
 
 
 if __name__ == "__main__":

@@ -500,7 +500,7 @@ def load_split(folder, manifest, name):
         require_mixed_source(
             frame, name, SETTINGS["experiment"]["min_evaluation_groups_per_class"]
         )
-    return frame
+    return frame.assign(language="en", data_origin="real")
 
 
 def prepare(audit_only=True, candidate_manifest=None):

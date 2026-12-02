@@ -30,9 +30,9 @@ def collect_predictions(model, frame, batch_size):
             except Exception as exc:
                 error = type(exc).__name__
             timing["inference_seconds"] += perf_counter() - timer
-        details = batch[["digest", "group", "label", "source", "category"]].to_dict(
-            "records"
-        )
+        fields = ["digest", "group", "label", "source", "category"]
+        fields.extend(key for key in ("language", "data_origin") if key in batch)
+        details = batch[fields].to_dict("records")
         for index, item in enumerate(details):
             item.update(stats[index] if stats is not None else {})
             score = float(scores[index]) if scores is not None else None
@@ -155,7 +155,15 @@ def summarize_predictions(rows, thresholds, timing):
     }
     result["by"] = {
         field: stratified_summary(rows, thresholds, field)
-        for field in ("source", "category", "length_band", "oov_band", "outcome")
+        for field in (
+            "source",
+            "category",
+            "language",
+            "data_origin",
+            "length_band",
+            "oov_band",
+            "outcome",
+        )
     }
     return result
 

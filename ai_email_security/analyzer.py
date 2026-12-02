@@ -84,6 +84,8 @@ def _analyze(mail, signals, engine, language):
         limitations += (
             " Przy wklejonej treści nagłówki i metadane załączników są niedostępne."
         )
+    if details.get("training_data_origin") == "synthetic":
+        limitations += " Model wytrenowano na danych syntetycznych; wynik nie potwierdza jakości na rzeczywistej poczcie."
     if language is not None:
         details["language"] = language
         if engine == "keras":

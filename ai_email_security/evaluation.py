@@ -31,6 +31,28 @@ def binary_metrics(labels, predicted, undefined=0.0):
     }
 
 
+def warning_quality(report):
+    metrics = report["warnings"]
+    false_alarm_cost, missed_attack_cost = 1, 4
+    false_positive, false_negative = (
+        metrics["false_positive"],
+        metrics["false_negative"],
+    )
+    negatives = false_positive + metrics["true_negative"]
+    positives = false_negative + metrics["true_positive"]
+    loss = false_alarm_cost * false_positive + missed_attack_cost * false_negative
+    trivial = min(false_alarm_cost * negatives, missed_attack_cost * positives)
+    return {
+        "false_alarm_cost": false_alarm_cost,
+        "missed_attack_cost": missed_attack_cost,
+        "loss": loss,
+        "best_trivial_loss": trivial,
+        "passes": bool(
+            report["coverage"] == 1 and positives and negatives and loss < trivial
+        ),
+    }
+
+
 def choose_thresholds(labels, scores, steps):
     candidates = np.linspace(0.001, 0.999, steps)
     predictions = np.asarray(scores)[:, None] >= candidates[None, :]

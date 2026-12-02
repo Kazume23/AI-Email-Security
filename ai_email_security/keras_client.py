@@ -161,6 +161,7 @@ def analyze_with_keras(mail):
         "thresholds": metadata["thresholds"],
         "dataset_id": metadata["dataset_id"],
         "training_languages": metadata.get("training_languages", ["en"]),
+        "training_data_origin": metadata.get("training_data_origin", "real"),
     }
     if diagnostics is not None:
         diagnostics.update(

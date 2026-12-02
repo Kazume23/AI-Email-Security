@@ -8,7 +8,8 @@ from time import perf_counter
 import pandas as pd
 
 from ai_email_security.config import SETTINGS, project_path
-from ai_email_security.evaluation import evaluate_scores
+from ai_email_security.corpus_profiles import PROFILE_SCHEMA
+from ai_email_security.evaluation import evaluate_scores, warning_quality
 from ai_email_security.keras_client import load_bundle
 from ai_email_security.keras_evaluation import (
     collect_predictions,
@@ -17,6 +18,11 @@ from ai_email_security.keras_evaluation import (
     summarize_predictions,
 )
 from ai_email_security.model_layers import architecture_of, text_vectorizer
+from prepare_corpus import (
+    approved_profile_manifest,
+    assert_profile_disjoint,
+    load_profile_split,
+)
 from prepare_experiment import (
     SCHEMA,
     SPLITS,
@@ -30,6 +36,7 @@ from prepare_experiment import (
 from train_model import (
     ARCHITECTURES,
     FREEZE_SCHEMA,
+    PROFILE_FREEZE_SCHEMA,
     dataset,
     identifier,
     vocabulary_hash,
@@ -172,24 +179,7 @@ def evaluate_frozen(experiment, folder):
         ]
         parts = {name: load_split(folder, manifest, name) for name in SPLITS}
         assert_disjoint(parts)
-        results = []
-        for frozen, model, metadata, loaded in verified:
-            result = {
-                "model_id": frozen["model_id"],
-                "architecture": frozen["architecture"],
-                "seed": frozen["settings"]["seed"],
-                "training_seconds": frozen.get("training_seconds"),
-            }
-            for name in ("test", "independent"):
-                rows, timing = collect_predictions(
-                    model, parts[name], metadata["settings"]["batch_size"]
-                )
-                result[name] = summarize_predictions(
-                    rows, frozen["thresholds"], {**timing, "load_seconds": loaded}
-                )
-                write_rows(output / f"{frozen['model_id']}-{name}.jsonl", rows)
-            write_json(output / f"{frozen['model_id']}.json", result)
-            results.append(result)
+        results = [evaluate_artifact(entry, parts, output) for entry in verified]
         families = {
             architecture: {
                 name: family_metrics(
@@ -221,10 +211,113 @@ def evaluate_frozen(experiment, folder):
     return output
 
 
+def evaluate_artifact(verified, parts, output):
+    frozen, model, metadata, loaded = verified
+    result = {
+        "model_id": frozen["model_id"],
+        "architecture": frozen["architecture"],
+        "seed": frozen["settings"]["seed"],
+        "training_seconds": frozen.get("training_seconds"),
+    }
+    for name in ("test", "independent"):
+        rows, timing = collect_predictions(
+            model, parts[name], metadata["settings"]["batch_size"]
+        )
+        result[name] = summarize_predictions(
+            rows, frozen["thresholds"], {**timing, "load_seconds": loaded}
+        )
+        write_rows(output / f"{frozen['model_id']}-{name}.jsonl", rows)
+    write_json(output / f"{frozen['model_id']}.json", result)
+    return result
+
+
+def evaluate_profile(experiment, folder, profile):
+    experiment, folder = Path(experiment).resolve(), Path(folder).resolve()
+    if (
+        not (experiment / "completed.json").is_file()
+        or (experiment / "failed.json").exists()
+    ):
+        raise ValueError("Training experiment did not finish")
+    selection_path = experiment / "profile-selection.json"
+    selection = read_json(selection_path)
+    run = read_json(experiment / "run.json")
+    completed = read_json(experiment / "completed.json")
+    manifest = approved_profile_manifest(folder, profile)
+    manifest_hash = sha256_file(folder / "manifest.json")
+    frozen = selection["model"]
+    settings = frozen["settings"]
+    expected_settings = {
+        **run["settings"],
+        "seed": run["seed"],
+        "sequence_length": settings["sequence_length"],
+    }
+    if (
+        selection.get("schema_version") != PROFILE_FREEZE_SCHEMA
+        or selection.get("status") != "frozen"
+        or selection.get("profile") != profile
+        or run.get("profile") != profile
+        or selection.get("experiment_id") != run.get("experiment_id")
+        or selection.get("dataset_manifest_sha256") != manifest_hash
+        or run.get("dataset_manifest_sha256") != manifest_hash
+        or run["policy"] != manifest["policy"]
+        or run["architecture"] != frozen["architecture"]
+        or run["architecture"] not in ARCHITECTURES
+        or run["seed"] not in SETTINGS["experiment"]["seeds"]
+        or settings != expected_settings
+        or completed != {"models": [frozen["model_id"]], "active_model_changed": False}
+        or selection["validation_quality"] != warning_quality(frozen["validation"])
+        or read_json(experiment / f"{run['architecture']}-{run['seed']}.json") != frozen
+    ):
+        raise ValueError("Invalid frozen profile experiment")
+    verified = load_frozen_model(
+        frozen, None, manifest_hash, selection["experiment_id"]
+    )
+    metadata = verified[2]
+    if (
+        metadata.get("profile") != profile
+        or metadata.get("training_languages") != manifest["policy"]["languages"]
+        or metadata.get("training_data_origin") != manifest["policy"]["data_origin"]
+    ):
+        raise ValueError("Frozen model provenance does not match the research profile")
+    output = experiment / "final"
+    output.mkdir(exist_ok=False)
+    write_json(
+        output / "run.json",
+        {
+            "selection_sha256": sha256_file(selection_path),
+            "dataset_manifest_sha256": manifest_hash,
+            "profile": profile,
+            "selected_model": frozen["model_id"],
+            "model_selection_is_frozen": True,
+        },
+    )
+    try:
+        parts = {name: load_profile_split(folder, manifest, name) for name in SPLITS}
+        assert_profile_disjoint(parts)
+        result = evaluate_artifact(verified, parts, output)
+        write_json(
+            output / "summary.json",
+            {
+                "status": "completed",
+                "profile": profile,
+                "data_origin": manifest["policy"]["data_origin"],
+                "selected_model": frozen["model_id"],
+                "models": [result],
+                "validation_quality": selection["validation_quality"],
+                "independent_quality": warning_quality(result["independent"]),
+            },
+        )
+    except Exception as exc:
+        write_json(output / "failed.json", {"error_code": type(exc).__name__})
+        raise
+    print("Final evaluation:", output)
+    return output
+
+
 def evaluate_historical(bundle_id=None):
     model, metadata = load_bundle(bundle_id)
-    if metadata["manifest"].get("schema_version") == SCHEMA:
-        raise ValueError("Experimental final test requires a frozen A/B/C selection")
+    if metadata["manifest"].get("schema_version") in (SCHEMA, PROFILE_SCHEMA):
+        raise ValueError("Experimental final test requires a frozen selection")
     path = project_path("data") / "test.jsonl"
     verify_file(path, metadata["manifest"]["splits"]["test"]["sha256"])
     frame = pd.read_json(path, lines=True)
@@ -253,14 +346,20 @@ def main():
     parser.add_argument("--experiment", type=Path)
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--bundle")
+    parser.add_argument("--profile", choices=tuple(SETTINGS["corpus_profiles"]))
     args = parser.parse_args()
     if args.experiment or args.dataset:
         if not args.experiment or not args.dataset or args.bundle:
             parser.error(
                 "--experiment and --dataset must be supplied together, without --bundle"
             )
-        evaluate_frozen(args.experiment, args.dataset)
+        if args.profile:
+            evaluate_profile(args.experiment, args.dataset, args.profile)
+        else:
+            evaluate_frozen(args.experiment, args.dataset)
     else:
+        if args.profile:
+            parser.error("--profile requires --experiment and --dataset")
         evaluate_historical(args.bundle)
 
 

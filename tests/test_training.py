@@ -16,12 +16,13 @@ from ai_email_security.keras_evaluation import (
     summarize_predictions,
 )
 from ai_email_security.model_layers import build_classifier, text_vectorizer
-from evaluate_model import evaluate_frozen
+from evaluate_model import evaluate_frozen, evaluate_profile
 from prepare_data import text_digest
 from train_model import (
     fit_classifier,
     fit_vocabulary,
     run_training,
+    run_profile_training,
     save_candidate,
     vocabulary_hash,
 )
@@ -41,6 +42,101 @@ def frame(texts, labels):
 
 
 class TrainingTests(unittest.TestCase):
+    def test_profile_training_and_frozen_evaluation_on_technical_data(self):
+        settings = {
+            **SETTINGS["training"],
+            "max_tokens": 30,
+            "embedding_dim": 4,
+            "hidden_units": 4,
+            "conv_filters": 4,
+            "batch_size": 2,
+            "epochs": 1,
+        }
+        parts = {
+            "train": frame(
+                ["blue circle", "orange square", "blue paper", "orange paper"],
+                [0, 1, 0, 1],
+            ),
+            "validation": frame(["blue rectangle", "orange rectangle"], [0, 1]),
+            "test": frame(["blue triangle", "orange triangle"], [0, 1]),
+            "independent": frame(["blue figure", "orange figure"], [0, 1]),
+        }
+        for name, part in parts.items():
+            parts[name] = part.assign(
+                language="en",
+                data_origin="synthetic",
+                campaign="",
+                template_id=part["digest"],
+            )
+        profile = "synthetic_en"
+        manifest = {
+            "profile": profile,
+            "policy": {"languages": ["en"], "data_origin": "synthetic"},
+            "source_sha256": "fixture",
+            "splits": {"train": {"sha256": "technical"}},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            models = root / "models"
+            models.mkdir()
+            pointer = models / "current.json"
+            pointer.write_text('{"bundle":"historical"}')
+            original = pointer.read_bytes()
+            (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with (
+                patch.dict(SETTINGS, {"training": settings}),
+                patch("train_model.approved_profile_manifest", return_value=manifest),
+                patch(
+                    "train_model.load_profile_split",
+                    side_effect=lambda folder, manifest, name: parts[name],
+                ) as training_split,
+                patch("train_model.project_path", side_effect=lambda key: root / key),
+                patch.object(keras_client, "project_path", return_value=models),
+                patch(
+                    "train_model.tf.config.threading.set_intra_op_parallelism_threads"
+                ),
+                patch(
+                    "train_model.tf.config.threading.set_inter_op_parallelism_threads"
+                ),
+                patch(
+                    "train_model.git_state",
+                    return_value={
+                        "commit": "fixture",
+                        "dirty": False,
+                        "diff_sha256": None,
+                    },
+                ),
+                patch(
+                    "evaluate_model.approved_profile_manifest", return_value=manifest
+                ),
+                patch(
+                    "evaluate_model.load_bundle", wraps=keras_client.load_bundle
+                ) as loaded,
+            ):
+                output = run_profile_training(root, profile, "conv1d", 42)
+                self.assertEqual(
+                    [call.args[2] for call in training_split.call_args_list],
+                    ["train", "validation"],
+                )
+
+                def split(folder, manifest, name):
+                    loaded.assert_called_once()
+                    return parts[name]
+
+                with patch("evaluate_model.load_profile_split", side_effect=split):
+                    final = evaluate_profile(output, root, profile)
+                summary = json.loads(
+                    (final / "summary.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(summary["profile"], profile)
+                self.assertIn("validation_quality", summary)
+                self.assertEqual(summary["data_origin"], "synthetic")
+                self.assertIn(
+                    "en", summary["models"][0]["independent"]["by"]["language"]
+                )
+                self.assertEqual(pointer.read_bytes(), original)
+            keras_client._load_bundle.cache_clear()
+
     def test_end_to_end_abc_freeze_on_technical_fixtures(self):
         settings = {
             **SETTINGS["training"],
