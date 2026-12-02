@@ -61,6 +61,21 @@ query_fields = 100
 [attachments]
 max_count = 20
 signature_bytes = 4096
+extract_max_files = 4
+extract_file_bytes = 1048576
+extract_chars = 2000
+extract_total_chars = 5000
+extract_timeout_seconds = 4
+worker_memory_bytes = 268435456
+pdf_max_pages = 10
+pdf_stream_bytes = 2097152
+pdf_object_limit = 10000
+pdf_tree_depth = 32
+zip_max_entries = 128
+zip_uncompressed_bytes = 8388608
+zip_max_ratio = 100
+xml_bytes = 1048576
+xml_depth = 64
 
 [reputation]
 max_domains = 20

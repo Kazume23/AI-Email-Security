@@ -79,6 +79,14 @@ SIGNATURES = (
 ATTACHMENT_LIMITATION = "Rozpoznanie typu jest statyczne i może być niepełne. Nie uruchomiono pliku i nie przeprowadzono skanowania malware."
 
 
+def text_encoding(payload):
+    if payload.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return "utf-32"
+    if payload.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    return "utf-8-sig"
+
+
 def signature_type(payload):
     sample = payload[: SETTINGS["attachments"]["signature_bytes"]]
     for prefix, kind, mime in SIGNATURES:
@@ -86,16 +94,9 @@ def signature_type(payload):
             return kind, mime, "signature"
     if sample:
         try:
-            encoding = (
-                "utf-32"
-                if sample.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"))
-                else "utf-16"
-                if sample.startswith((b"\xff\xfe", b"\xfe\xff"))
-                else "utf-8-sig"
-            )
-            text = codecs.getincrementaldecoder(encoding)(errors="strict").decode(
-                sample, final=len(sample) == len(payload)
-            )
+            text = codecs.getincrementaldecoder(text_encoding(sample))(
+                errors="strict"
+            ).decode(sample, final=len(sample) == len(payload))
             if text and all(
                 character.isprintable() or character in "\r\n\t" for character in text
             ):
@@ -175,6 +176,13 @@ def inspect_attachments(mail):
     return {
         "status": "unavailable" if mail.get("input_kind") == "pasted" else "observed",
         "count": None if mail.get("input_kind") == "pasted" else len(items),
-        "items": items,
+        "items": public_attachment_metadata(items),
         "limitations": ATTACHMENT_LIMITATION,
     }, findings
+
+
+def public_attachment_metadata(items):
+    return [
+        {key: value for key, value in item.items() if key != "extracted_text"}
+        for item in items
+    ]

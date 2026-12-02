@@ -4,7 +4,8 @@ from email.parser import BytesParser
 from html.parser import HTMLParser
 
 from .config import SETTINGS
-from .attachment_analysis import attachment_metadata
+from .attachment_analysis import attachment_metadata, public_attachment_metadata
+from .attachment_extraction import ExtractionBudget
 from .language import detect_language
 from .url_analysis import discover_http_urls, visible_hostname
 
@@ -112,7 +113,8 @@ def normalized_message(
         "input_kind": input_kind,
         "language": detect_language(str(headers.get("Subject", "")), body),
     }
-    if len(json.dumps(result, ensure_ascii=False)) > MAX_TEXT:
+    base = {**result, "attachments": public_attachment_metadata(result["attachments"])}
+    if len(json.dumps(base, ensure_ascii=False)) > MAX_TEXT:
         raise InputError(
             f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
         )
@@ -152,6 +154,7 @@ def read_eml(raw):
         if not list(msg.keys()) or msg.defects:
             raise InputError("Uszkodzony lub nieprawidłowy plik EML.")
         texts, links, attachments, link_labels = [], [], [], []
+        extractor = ExtractionBudget()
         stack, visited = [(msg, 0)], 0
         while stack:
             part, depth = stack.pop()
@@ -173,13 +176,13 @@ def read_eml(raw):
                 if len(attachments) >= SETTINGS["attachments"]["max_count"]:
                     raise InputError("Wiadomość przekracza limit liczby załączników.")
                 payload = part.get_payload(decode=True)
-                attachments.append(
-                    attachment_metadata(
-                        part.get_filename() or "(bez nazwy)",
-                        part.get_content_type(),
-                        None if part.defects else payload,
-                    )
+                payload = None if part.defects else payload
+                metadata = attachment_metadata(
+                    part.get_filename() or "(bez nazwy)",
+                    part.get_content_type(),
+                    payload,
                 )
+                attachments.append(extractor.extract(metadata, payload))
                 continue
             if part.is_multipart():
                 children = part.get_payload()

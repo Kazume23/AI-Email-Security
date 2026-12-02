@@ -254,6 +254,10 @@ def library_versions():
         "streamlit",
         "xgboost-cpu",
         "py3langid",
+        "pypdf",
+        "defusedxml",
+        "pywin32",
+        "tldextract",
     ):
         try:
             versions[name] = version(name)

@@ -129,7 +129,7 @@ def _analyze(mail, signals, engine, language, bundle_id):
         if bundle_id is None
         else adapter["run"](mail, signals, bundle_id)
     )
-    limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Nie skanowano zawartości załączników ani stron docelowych."
+    limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Załączniki analizowano tylko statycznie w ustalonym zakresie; nie uruchamiano plików, nie skanowano malware ani nie odwiedzano stron."
     if mail.get("input_kind") == "pasted":
         limitations += (
             " Przy wklejonej treści nagłówki i metadane załączników są niedostępne."
