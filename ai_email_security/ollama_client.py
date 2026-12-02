@@ -44,8 +44,9 @@ MESSAGES = {
     "response_validation": "Odpowiedź modelu nie spełnia schematu raportu.",
     "response_limit": "Odpowiedź modelu przekracza limit.",
     "endpoint_configuration": "Adres Ollamy musi wskazywać lokalną usługę HTTP.",
-    "keras_model_unavailable": "Nie można wczytać wybranego modelu Keras.",
+    "keras_model_unavailable": "Nie można wczytać wybranego modelu Keras. Sprawdź zapisane pliki i uruchom run_demo.py w UTF-8.",
     "keras_inference": "Model Keras nie ukończył analizy.",
+    "keras_empty_input": "Wiadomość nie zawiera tokenów możliwych do analizy przez Keras.",
 }
 DURATIONS = {
     "total_duration": "server_total_seconds",

@@ -30,7 +30,7 @@ def load_bundle(bundle_id=None):
         ):
             raise ValueError("Invalid model bundle path")
         return _load_bundle(folder, identifier)
-    except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         raise EngineUnavailable(
             "Nie można wczytać modelu Keras. Sprawdź pliki modelu i uruchom aplikację przez run_demo.py (UTF-8). Ponowny trening nie musi być potrzebny.",
             code="keras_model_unavailable",
@@ -109,12 +109,14 @@ def analyze_with_keras(mail):
                 text_vectorizer(model)(tf.constant([text])).numpy()
             )
         if not count:
-            raise ValueError("No usable text tokens")
+            raise AnalysisError("Brak tokenów do analizy.", code="keras_empty_input")
         score = float(predict_scores(model, [text])[0])
         inferred = perf_counter()
         if not math.isfinite(score) or not 0 <= score <= 1:
             raise ValueError("Invalid score")
-    except (ValueError, TypeError, RuntimeError) as exc:
+    except AnalysisError:
+        raise
+    except (ValueError, TypeError, RuntimeError, tf.errors.OpError) as exc:
         raise AnalysisError(
             "Model Keras nie ukończył analizy.", code="keras_inference"
         ) from exc

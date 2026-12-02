@@ -52,12 +52,16 @@ def write_log(record):
 
 
 def error_record(record, exc, started):
+    code = getattr(exc, "code", None)
     causes = []
     while exc is not None:
         causes.append(type(exc).__name__)
         exc = exc.__cause__
     record.update(
-        status="error", error_types=causes, total_seconds=perf_counter() - started
+        status="error",
+        error_types=causes,
+        error_code=code,
+        total_seconds=perf_counter() - started,
     )
     write_log(record)
 

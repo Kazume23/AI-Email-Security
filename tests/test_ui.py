@@ -1,11 +1,47 @@
 import unittest
 from streamlit.testing.v1 import AppTest
 from pathlib import Path
+from unittest.mock import patch
 
 
 class UITests(unittest.TestCase):
+    def test_qwen_performance_panel_and_download(self):
+        from tests.test_demo import VALID
+
+        app = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "app.py")
+        ).run()
+        app.session_state["report"] = {
+            "model": "qwen3:4b",
+            "analysis": VALID,
+            "rule_signals": [],
+            "diagnostics": {
+                "elapsed_seconds": 2.0,
+                "generated_tokens": 12,
+                "load_seconds": None,
+            },
+            "limitations": "Test",
+        }
+        app.run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("generated_tokens" in str(item.value) for item in app.json))
+        self.assertTrue(app.get("download_button"))
+
+    def test_model_selection_change_clears_previous_result(self):
+        with patch(
+            "ai_email_security.keras_client.selected_bundle", return_value="previous"
+        ) as selected:
+            app = AppTest.from_file(
+                str(Path(__file__).resolve().parents[1] / "app.py")
+            ).run()
+            app.selectbox[0].select("keras").run()
+            app.session_state["report"] = {"placeholder": "old result"}
+            selected.return_value = "next"
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertNotIn("report", app.session_state)
+
     def test_comparison_partial_failure_and_reset(self):
-        from unittest.mock import patch
         from ai_email_security.comparison import compare
         from ai_email_security.ollama_client import EngineUnavailable
         from tests.test_demo import VALID
