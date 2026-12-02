@@ -2,7 +2,8 @@ from datetime import datetime, timezone
 from time import perf_counter
 from . import __version__
 from .eml_reader import read_eml, read_text
-from .rules import find_signals
+from .rules import inspect_technical
+from .signals import signal_descriptions
 from .ollama_client import analyze_with_model, MODEL
 
 
@@ -23,7 +24,12 @@ def analyze_input(read, engine, bundle_id):
         raise ValueError("Unknown analysis engine")
     validate_bundle_selection(engine, bundle_id)
     mail = read()
-    return analyze_prepared(mail, find_signals(mail), engine, bundle_id=bundle_id)
+    technical = inspect_technical(mail)
+    report = analyze_prepared(
+        mail, signal_descriptions(technical), engine, bundle_id=bundle_id
+    )
+    report["technical"] = technical
+    return report
 
 
 def analyze_prepared(mail, signals, engine, *, language=None, bundle_id=None):

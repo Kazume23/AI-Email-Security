@@ -18,6 +18,10 @@ HEADER_NAMES = (
     "Message-ID",
     "Return-Path",
     "Authentication-Results",
+    "Sender",
+    "Received",
+    "Received-SPF",
+    "DKIM-Signature",
 )
 
 
@@ -53,8 +57,10 @@ def normalized_message(headers, body, links=(), attachments=(), *, input_kind):
         raise InputError(
             f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
         )
+    values, counts = normalized_headers(headers)
     result = {
-        "headers": {name: str(headers.get(name, "")) for name in HEADER_NAMES},
+        "headers": values,
+        "header_counts": counts,
         "text": body,
         "links": sorted(set(links) | set(re.findall(r"https?://[^\s<>\"\']+", body))),
         "attachments": list(attachments),
@@ -66,6 +72,19 @@ def normalized_message(headers, body, links=(), attachments=(), *, input_kind):
             f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
         )
     return result
+
+
+def normalized_headers(source):
+    values, counts = {}, {}
+    for name in HEADER_NAMES:
+        if hasattr(source, "get_all"):
+            entries = source.get_all(name, [])
+        else:
+            entries = [source[name]] if name in source and source[name] else []
+        values[name] = "\n".join(str(entry) for entry in entries)
+        if entries:
+            counts[name] = len(entries)
+    return values, counts
 
 
 def read_text(subject, body):

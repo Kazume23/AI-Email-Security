@@ -1,14 +1,12 @@
-from email.utils import parseaddr
 from pathlib import PurePath
 
+from .header_analysis import inspect_headers
+from .signals import signal, signal_descriptions
 
-def find_signals(mail):
-    signals = []
-    sender = parseaddr(mail["headers"]["From"])[1].lower()
-    reply = parseaddr(mail["headers"]["Reply-To"])[1].lower()
-    if sender and reply and sender != reply:
-        signals.append("Adres Reply-To różni się od adresu nadawcy.")
-    for attachment in mail["attachments"]:
+
+def inspect_technical(mail):
+    headers, signals = inspect_headers(mail)
+    for attachment in mail.get("attachments", []):
         if PurePath(attachment["name"]).suffix.lower() in {
             ".exe",
             ".scr",
@@ -22,6 +20,17 @@ def find_signals(mail):
             ".lnk",
         }:
             signals.append(
-                "Potencjalnie ryzykowne rozszerzenie załącznika: " + attachment["name"]
+                signal(
+                    "attachment.risky_extension",
+                    "attachment",
+                    "Potencjalnie ryzykowne rozszerzenie załącznika: "
+                    + attachment["name"],
+                    "attachment metadata",
+                    "Sprawdzono tylko rozszerzenie; nie wykonano zawartości ani skanowania malware.",
+                )
             )
-    return signals
+    return {"headers": headers, "signals": signals}
+
+
+def find_signals(mail):
+    return signal_descriptions(inspect_technical(mail))

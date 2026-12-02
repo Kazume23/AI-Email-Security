@@ -6,7 +6,8 @@ from . import __version__
 from .analyzer import ENGINES, analyze_prepared, validate_bundle_selection
 from .eml_reader import read_eml, read_text
 from .ollama_client import EngineUnavailable, error_details
-from .rules import find_signals
+from .rules import inspect_technical
+from .signals import signal_descriptions
 
 
 INPUT_PROFILES = ("existing_systems", "subject_body")
@@ -115,6 +116,7 @@ def compare_prepared(
     input_profile="existing_systems",
     engines=None,
     bundles=None,
+    technical=None,
     parsing_seconds=0.0,
 ):
     if input_profile not in INPUT_PROFILES:
@@ -141,6 +143,7 @@ def compare_prepared(
         "results": results,
         "language": mail.get("language"),
         "rule_signals": signals,
+        "technical": technical,
         "agreement": len({item["verdict"] for item in successful}) == 1
         if len(successful) == len(results) and len(results) > 1
         else None,
@@ -167,12 +170,14 @@ def compare_input(read, input_profile, engines, bundles):
         raise ValueError("Unknown comparison input profile")
     started = perf_counter()
     mail = read()
-    signals = find_signals(mail)
+    technical = inspect_technical(mail)
+    signals = signal_descriptions(technical)
     return compare_prepared(
         mail,
         signals,
         input_profile=input_profile,
         engines=engines,
         bundles=bundles,
+        technical=technical,
         parsing_seconds=perf_counter() - started,
     )
