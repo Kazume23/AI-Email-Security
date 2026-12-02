@@ -39,6 +39,10 @@ class ExperimentTests(unittest.TestCase):
         rows[0]["agreement"] = None
         self.assertEqual(summarize(rows)["agreement_denominator"], 3)
         self.assertEqual(summarize(rows)["engines"]["qwen"]["coverage"], 0.75)
+        shared = summarize(rows)["shared_successful"]
+        self.assertEqual(shared["count"], 3)
+        self.assertEqual(shared["classes"], {"0": 1, "1": 2})
+        self.assertEqual(shared["engines"]["keras"]["fpr"], 1)
 
     def test_manifest_validation(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -76,6 +80,10 @@ class ExperimentTests(unittest.TestCase):
             with (
                 patch("ai_email_security.experiments.project_path", return_value=root),
                 patch(
+                    "ai_email_security.experiments.ollama_snapshot",
+                    return_value={"version": "test", "digest": "a" * 64},
+                ),
+                patch(
                     "ai_email_security.experiments.compare", return_value=report
                 ) as comparison,
             ):
@@ -90,3 +98,28 @@ class ExperimentTests(unittest.TestCase):
                 "demonstration",
             )
             self.assertEqual(len((first / "cases.jsonl").read_text().splitlines()), 10)
+            info = json.loads((second / "run.json").read_text())
+            self.assertEqual(
+                info["independence"]["keras_training_overlap"], "not_verified"
+            )
+            self.assertTrue(info["ollama_snapshot_consistent"])
+
+    def test_rejected_input_is_not_model_error_or_verdict(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            manifest = root / "manifest.jsonl"
+            manifest.write_text(
+                json.dumps({"id": "missing", "label": 0, "path": "missing.eml"})
+            )
+            with (
+                patch("ai_email_security.experiments.project_path", return_value=root),
+                patch("ai_email_security.experiments.ollama_snapshot", return_value={}),
+                patch("ai_email_security.experiments.compare") as comparison,
+            ):
+                folder = run_experiment(manifest, "demonstration")
+                comparison.assert_not_called()
+            report = json.loads((folder / "summary.json").read_text())
+            self.assertEqual(report["input_errors"], 1)
+            self.assertEqual(report["engines"]["keras"]["engine_errors"], 0)
+            self.assertIsNone(report["engines"]["keras"]["fpr"])
+            self.assertEqual(report["shared_successful"]["count"], 0)

@@ -3,55 +3,79 @@ import hashlib
 import json
 import statistics
 import subprocess
+import sys
 import uuid
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from . import __version__
 from .analyzer import ENGINES
-from .comparison import compare
+from .comparison import INPUT_PROFILES, compare
 from .config import ROOT, SETTINGS, project_path
+from .eml_reader import InputError
+from .evaluation import binary_metrics, ratio
+from .ollama_client import DIAGNOSTIC_FIELDS, ollama_snapshot
 
 
-def ratio(numerator, denominator):
-    return numerator / denominator if denominator else None
+def engine_summary(rows, name):
+    items = [(row["label"], row["results"][name]) for row in rows]
+    valid = [(label, item) for label, item in items if item["status"] == "success"]
+    metrics = binary_metrics(
+        [label for label, _ in valid],
+        [item["verdict"] != "safe" for _, item in valid],
+        undefined=None,
+    )
+    times = [item["seconds"] for _, item in items if item["seconds"] is not None]
+    engine_errors = sum(
+        row["results"][name]["status"] == "error" and row.get("input_error") is None
+        for row in rows
+    )
+    return {
+        "count": len(items),
+        "success": len(valid),
+        "coverage": ratio(len(valid), len(items)),
+        "errors": sum(item["status"] == "error" for _, item in items),
+        "engine_errors": engine_errors,
+        "input_errors": sum(row.get("input_error") is not None for row in rows),
+        "unavailable": sum(item["status"] == "unavailable" for _, item in items),
+        **{key: metrics[key] for key in ("precision", "recall", "f1", "fpr")},
+        "tp": metrics["true_positive"],
+        "fp": metrics["false_positive"],
+        "fn": metrics["false_negative"],
+        "tn": metrics["true_negative"],
+        "first_seconds": times[0] if times else None,
+        "mean_seconds": statistics.mean(times) if times else None,
+        "median_seconds": statistics.median(times) if times else None,
+    }
 
 
 def summarize(rows):
-    engines = {}
-    for name in ENGINES:
-        items = [(row["label"], row["results"][name]) for row in rows]
-        valid = [(label, item) for label, item in items if item["status"] == "success"]
-        tp = sum(label == 1 and item["verdict"] != "safe" for label, item in valid)
-        fp = sum(label == 0 and item["verdict"] != "safe" for label, item in valid)
-        fn = sum(label == 1 and item["verdict"] == "safe" for label, item in valid)
-        tn = sum(label == 0 and item["verdict"] == "safe" for label, item in valid)
-        times = [item["seconds"] for _, item in items if item["seconds"] is not None]
-        engines[name] = {
-            "count": len(items),
-            "success": len(valid),
-            "coverage": ratio(len(valid), len(items)),
-            "errors": sum(item["status"] == "error" for _, item in items),
-            "unavailable": sum(item["status"] == "unavailable" for _, item in items),
-            "precision": ratio(tp, tp + fp),
-            "recall": ratio(tp, tp + fn),
-            "f1": ratio(2 * tp, 2 * tp + fp + fn),
-            "fpr": ratio(fp, fp + tn),
-            "tp": tp,
-            "fp": fp,
-            "fn": fn,
-            "tn": tn,
-            "first_seconds": times[0] if times else None,
-            "mean_seconds": statistics.mean(times) if times else None,
-            "median_seconds": statistics.median(times) if times else None,
-        }
-    agreements = [row["agreement"] for row in rows if row["agreement"] is not None]
+    shared = [
+        row
+        for row in rows
+        if all(row["results"][name]["status"] == "success" for name in ENGINES)
+    ]
+    agreements = sum(
+        len({row["results"][name]["verdict"] for name in ENGINES}) == 1
+        for row in shared
+    )
     return {
         "count": len(rows),
-        "engines": engines,
-        "agreement_count": sum(agreements),
-        "agreement_denominator": len(agreements),
-        "agreement_rate": ratio(sum(agreements), len(agreements)),
+        "engines": {name: engine_summary(rows, name) for name in ENGINES},
+        "agreement_count": agreements,
+        "agreement_denominator": len(shared),
+        "agreement_rate": ratio(agreements, len(shared)),
         "input_errors": sum(row.get("input_error") is not None for row in rows),
+        "shared_successful": {
+            "count": len(shared),
+            "coverage": ratio(len(shared), len(rows)),
+            "classes": {
+                str(label): sum(row["label"] == label for row in shared)
+                for label in (0, 1)
+            },
+            "engines": {name: engine_summary(shared, name) for name in ENGINES},
+        },
     }
 
 
@@ -83,6 +107,10 @@ def read_manifest(path):
     return cases
 
 
+def pick(dictionary, keys):
+    return {key: dictionary[key] for key in keys if key in dictionary}
+
+
 def technical_result(item, label):
     result = {
         key: item.get(key)
@@ -99,15 +127,48 @@ def technical_result(item, label):
             "truncation",
         )
     }
-    result["error_code"] = item["error"]["code"] if item.get("error") else None
+    error = item.get("error") or {}
+    result["error_code"] = error.get("code")
     result["correct"] = (
-        (int(item["verdict"] != "safe") == label)
-        if item["status"] == "success"
-        else None
+        int(item["verdict"] != "safe") == label if item["status"] == "success" else None
     )
-    diagnostics = (item.get("report") or {}).get("diagnostics", {})
-    result["model_sha256"] = diagnostics.get("model_sha256")
-    result["dataset_id"] = (item.get("report") or {}).get("dataset_id")
+    report = item.get("report") or {}
+    diagnostics = report.get("diagnostics") or error.get("diagnostics") or {}
+    result.update(
+        {
+            "model_sha256": report.get("model_sha256", diagnostics.get("model_sha256")),
+            "dataset_id": report.get("dataset_id"),
+            "architecture": report.get("architecture", diagnostics.get("architecture")),
+            "experiment_id": report.get("experiment_id"),
+            "model_settings": pick(
+                report.get("model_settings") or {}, SETTINGS["training"]
+            )
+            or None,
+            "model_versions": pick(
+                report.get("model_versions") or {}, ("tensorflow", "keras")
+            )
+            or None,
+        }
+    )
+    keys = (
+        (
+            "tokens_before_limit",
+            "token_limit",
+            "tokens_used",
+            "tokens_omitted",
+            "oov_count",
+            "used_oov_count",
+            "used_oov_fraction",
+            "full_text_processed",
+            "load_seconds",
+            "preparation_seconds",
+            "inference_seconds",
+            "total_seconds",
+        )
+        if item["engine"] == "keras"
+        else DIAGNOSTIC_FIELDS
+    )
+    result["diagnostics"] = pick(diagnostics, keys) or None
     return result
 
 
@@ -115,6 +176,12 @@ def git_state():
     try:
         commit = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        branch = subprocess.check_output(
+            ["git", "branch", "--show-current"],
+            cwd=ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
         ).strip()
         status = subprocess.check_output(
             ["git", "status", "--porcelain"], cwd=ROOT, stderr=subprocess.DEVNULL
@@ -124,20 +191,105 @@ def git_state():
         )
         return {
             "commit": commit,
+            "branch": branch or None,
             "dirty": bool(status),
             "diff_sha256": hashlib.sha256(diff).hexdigest(),
+            "status_sha256": hashlib.sha256(status).hexdigest(),
+            "untracked_count": sum(
+                line.startswith(b"??") for line in status.splitlines()
+            ),
         }
     except (OSError, subprocess.CalledProcessError):
-        return {"commit": None, "dirty": None, "diff_sha256": None}
+        return {
+            "commit": None,
+            "branch": None,
+            "dirty": None,
+            "diff_sha256": None,
+            "status_sha256": None,
+            "untracked_count": None,
+        }
 
 
-def run_experiment(manifest, dataset_kind, limit=10):
+def library_versions():
+    versions = {"python": sys.version.split()[0]}
+    for name in (
+        "tensorflow",
+        "keras",
+        "numpy",
+        "pandas",
+        "scipy",
+        "scikit-learn",
+        "streamlit",
+    ):
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            versions[name] = None
+    return versions
+
+
+def compare_case(case, base, input_profile):
+    row = {key: case.get(key) for key in ("id", "label", "source", "category")}
+    row.update(
+        input_sha256=None, input_error=None, parsing_seconds=None, total_seconds=None
+    )
+    try:
+        path = base / case["path"]
+        maximum = SETTINGS["limits"]["file_bytes"]
+        with path.open("rb") as stream:
+            raw = stream.read(maximum + 1)
+        if len(raw) > maximum:
+            raise InputError("File exceeds the analysis limit")
+        row["input_sha256"] = hashlib.sha256(raw).hexdigest()
+        report = compare(raw, input_profile=input_profile)
+        row.update(
+            agreement=report["agreement"],
+            parsing_seconds=report["parsing_seconds"],
+            total_seconds=report["total_seconds"],
+            results={
+                name: technical_result(item, case["label"])
+                for name, item in report["results"].items()
+            },
+        )
+    except (OSError, InputError) as exc:
+        row.update(
+            input_error=type(exc).__name__,
+            agreement=None,
+            results={
+                name: {
+                    "engine": name,
+                    "status": "error",
+                    "verdict": None,
+                    "seconds": None,
+                    "correct": None,
+                    "error_code": "input_error",
+                }
+                for name in ENGINES
+            },
+        )
+    return row
+
+
+def consistent_snapshot(before, after):
+    if not before.get("digest") or not after.get("digest"):
+        return None
+    if before["digest"] != after["digest"]:
+        return False
+    if not before.get("version") or not after.get("version"):
+        return None
+    return before["version"] == after["version"]
+
+
+def run_experiment(
+    manifest, dataset_kind, limit=10, *, input_profile="existing_systems"
+):
     if (
         dataset_kind not in ("demonstration", "independent")
         or type(limit) is not int
         or limit < 1
+        or input_profile not in INPUT_PROFILES
     ):
-        raise ValueError("Choose dataset kind and a positive limit")
+        raise ValueError("Choose dataset kind, input profile and a positive limit")
     manifest = Path(manifest).resolve()
     cases = read_manifest(manifest)
     selected = cases[:limit]
@@ -151,19 +303,39 @@ def run_experiment(manifest, dataset_kind, limit=10):
     metadata = {
         "run_id": run_id,
         "dataset_kind": dataset_kind,
+        "independence": {
+            "declared": dataset_kind == "independent",
+            "keras_training_overlap": "not_verified",
+            "qwen_pretraining_overlap": "unknown",
+        },
         "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
         "manifest_count": len(cases),
         "requested_limit": limit,
         "selected_count": len(selected),
         "selected_ids": [case["id"] for case in selected],
+        "code_version": __version__,
         "code": git_state(),
-        "configuration": SETTINGS,
+        "configuration": {
+            key: SETTINGS[key]
+            for key in ("ollama", "keras", "diagnostics", "limits")
+            if key in SETTINGS
+        },
+        "libraries": library_versions(),
+        "ollama_start": ollama_snapshot(),
         "engine_order": list(ENGINES),
-        "input_profiles": {name: adapter["input"] for name, adapter in ENGINES.items()},
+        "input_profiles": {
+            name: "subject_body"
+            if input_profile == "subject_body"
+            else adapter["input"]
+            for name, adapter in ENGINES.items()
+        },
         "status": "running",
-        "comparison_scope": "existing_systems_different_inputs",
+        "comparison_scope": "shared_subject_body"
+        if input_profile == "subject_body"
+        else "existing_systems_different_inputs",
     }
-    (folder / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    run_path = folder / "run.json"
+    run_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     rows = []
     fields = [
         "id",
@@ -179,60 +351,41 @@ def run_experiment(manifest, dataset_kind, limit=10):
         "correct",
         "error_code",
     ]
-    with (
-        (folder / "cases.jsonl").open("x", encoding="utf-8") as stream,
-        (folder / "cases.csv").open("x", newline="", encoding="utf-8") as table,
-    ):
-        writer = csv.DictWriter(table, fieldnames=fields)
-        writer.writeheader()
-        for case in selected:
-            row = {key: case.get(key) for key in ("id", "label", "source", "category")}
-            row.update(
-                input_sha256=None,
-                input_error=None,
-                parsing_seconds=None,
-                total_seconds=None,
-            )
-            try:
-                raw = (manifest.parent / case["path"]).read_bytes()
-                row["input_sha256"] = hashlib.sha256(raw).hexdigest()
-                report = compare(raw)
-                row.update(
-                    agreement=report["agreement"],
-                    parsing_seconds=report["parsing_seconds"],
-                    total_seconds=report["total_seconds"],
-                    results={
-                        name: technical_result(item, case["label"])
-                        for name, item in report["results"].items()
-                    },
+    try:
+        with (
+            (folder / "cases.jsonl").open("x", encoding="utf-8") as stream,
+            (folder / "cases.csv").open("x", newline="", encoding="utf-8") as table,
+        ):
+            writer = csv.DictWriter(table, fieldnames=fields)
+            writer.writeheader()
+            for case in selected:
+                row = compare_case(case, manifest.parent, input_profile)
+                stream.write(
+                    json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
                 )
-            except Exception as exc:
-                row.update(
-                    input_error=type(exc).__name__,
-                    agreement=None,
-                    results={
-                        name: {
-                            "engine": name,
-                            "status": "error",
-                            "verdict": None,
-                            "seconds": None,
-                            "correct": None,
-                            "error_code": "input_error",
-                        }
-                        for name in ENGINES
-                    },
-                )
-            stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
-            stream.flush()
-            for name, item in row["results"].items():
-                values = {**row, **item, "engine": name}
-                writer.writerow({key: values.get(key) for key in fields})
-            table.flush()
-            rows.append(row)
-            (folder / "summary.json").write_text(
-                json.dumps({"dataset_kind": dataset_kind, **summarize(rows)}, indent=2),
-                encoding="utf-8",
-            )
-    metadata["status"] = "completed"
-    (folder / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+                stream.flush()
+                for name, item in row["results"].items():
+                    values = {**row, **item, "engine": name}
+                    writer.writerow({key: values.get(key) for key in fields})
+                table.flush()
+                rows.append(row)
+        metadata["ollama_end"] = ollama_snapshot()
+        metadata["ollama_snapshot_consistent"] = consistent_snapshot(
+            metadata["ollama_start"], metadata["ollama_end"]
+        )
+        metadata["status"] = "completed"
+    finally:
+        if metadata["status"] != "completed":
+            metadata["status"] = "interrupted"
+        (folder / "summary.json").write_text(
+            json.dumps(
+                {"dataset_kind": dataset_kind, **summarize(rows)},
+                indent=2,
+                allow_nan=False,
+            ),
+            encoding="utf-8",
+        )
+        run_path.write_text(
+            json.dumps(metadata, indent=2, allow_nan=False), encoding="utf-8"
+        )
     return folder

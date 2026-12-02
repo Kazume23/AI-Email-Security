@@ -17,7 +17,7 @@ import tensorflow as tf
 
 from ai_email_security.config import SETTINGS, project_path
 from ai_email_security.experiment_metrics import constrained_thresholds
-from ai_email_security.experiments import git_state
+from ai_email_security.experiments import git_state, library_versions
 from ai_email_security.keras_client import load_bundle, predict_scores
 from ai_email_security.keras_evaluation import (
     collect_predictions,
@@ -266,6 +266,7 @@ def run_training(folder, architecture, seed=None):
             "policy": policy,
             "settings": settings,
             "code": code,
+            "libraries": library_versions(),
         },
     )
     try:
