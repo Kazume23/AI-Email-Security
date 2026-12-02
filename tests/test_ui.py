@@ -4,13 +4,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 
+def start_app(*, research=False):
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+    if research:
+        app.radio[0].set_value("research").run()
+    return app
+
+
 class UITests(unittest.TestCase):
     def test_qwen_performance_panel_and_download(self):
         from tests.test_demo import VALID
 
-        app = AppTest.from_file(
-            str(Path(__file__).resolve().parents[1] / "app.py")
-        ).run()
+        app = start_app(research=True)
         app.session_state["report"] = {
             "model": "qwen3:4b",
             "analysis": VALID,
@@ -31,9 +36,7 @@ class UITests(unittest.TestCase):
         with patch(
             "ai_email_security.keras_client.selected_bundle", return_value="previous"
         ) as selected:
-            app = AppTest.from_file(
-                str(Path(__file__).resolve().parents[1] / "app.py")
-            ).run()
+            app = start_app(research=True)
             app.selectbox[0].select("keras").run()
             app.session_state["report"] = {"placeholder": "old result"}
             selected.return_value = "next"
@@ -64,9 +67,7 @@ class UITests(unittest.TestCase):
             ),
         ):
             report = compare(b"Subject: demo\n\nHello")
-        app = AppTest.from_file(
-            str(Path(__file__).resolve().parents[1] / "app.py")
-        ).run()
+        app = start_app(research=True)
         app.selectbox[0].select("compare").run()
         app.session_state["report"] = report
         app.run()
@@ -78,16 +79,15 @@ class UITests(unittest.TestCase):
         self.assertNotIn("report", app.session_state)
 
     def test_start_page(self):
-        app = AppTest.from_file(
-            str(Path(__file__).resolve().parents[1] / "app.py")
-        ).run()
+        app = start_app()
         self.assertFalse(app.exception)
         self.assertEqual(app.title[0].value, "AI Email Security")
+        self.assertEqual(app.radio[0].value, "user")
+        self.assertFalse(app.checkbox[0].value)
         self.assertTrue(app.button[0].disabled)
 
     def test_report_display(self):
-        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"))
-        app.session_state["fingerprint"] = None
+        app = start_app(research=True)
         app.session_state["report"] = {
             "analysis": {
                 "verdict": "dangerous",
@@ -103,6 +103,91 @@ class UITests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.subheader[0].value, "Niebezpieczny")
         self.assertIn("Test analizy", [x.value for x in app.text])
+
+    def test_user_pasted_analysis_retains_partial_results_and_clears_on_edit(self):
+        from ai_email_security.ollama_client import EngineUnavailable
+        from tests.test_demo import VALID
+
+        with (
+            patch(
+                "ai_email_security.keras_client.analyze_with_keras",
+                return_value=(VALID, {"model": "keras"}),
+            ),
+            patch(
+                "ai_email_security.xgboost_client.analyze_with_xgboost",
+                side_effect=EngineUnavailable(code="xgboost_model_unavailable"),
+            ),
+            patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID),
+            patch("ai_email_security.pipeline.call_model", return_value=VALID),
+        ):
+            app = start_app()
+            app.radio[1].set_value("pasted").run()
+            app.text_input[0].set_value("Meeting").run()
+            app.text_area[0].set_value("We meet tomorrow.").run()
+            app.button[0].click().run()
+            self.assertFalse(app.exception)
+            report = app.session_state["report"]
+            self.assertEqual(report["schema_version"], "layered-v1")
+            self.assertEqual(report["status"], "limited")
+            self.assertEqual(report["final"]["verdict"], VALID["verdict"])
+            self.assertIn("xgboost", report["missing_stages"])
+            self.assertTrue(app.warning)
+            self.assertTrue(app.get("download_button"))
+            app.text_area[0].set_value("Edited.").run()
+            self.assertNotIn("report", app.session_state)
+            self.assertNotIn("prepared_mail", app.session_state)
+
+    def test_research_explicit_bundle_and_uploaded_message(self):
+        from tests.test_demo import VALID
+
+        with (
+            patch(
+                "ai_email_security.ui_workflow.available_bundles",
+                return_value=["test-bundle"],
+            ),
+            patch(
+                "ai_email_security.keras_client.analyze_with_keras",
+                return_value=(VALID, {"model": "test-bundle"}),
+            ) as model,
+        ):
+            app = start_app(research=True)
+            app.selectbox[0].select("keras").run()
+            app.selectbox[1].select("test-bundle").run()
+            app.file_uploader[0].set_value(
+                (
+                    "meeting.eml",
+                    b"Subject: Meeting\n\nWe meet tomorrow.",
+                    "message/rfc822",
+                )
+            ).run()
+            app.button[0].click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state["report"]["model"], "test-bundle")
+            self.assertEqual(model.call_args.args[1], "test-bundle")
+            app.checkbox[0].set_value(True).run()
+            self.assertNotIn("report", app.session_state)
+
+    def test_research_agents_show_separate_roles(self):
+        from tests.test_demo import VALID
+
+        with patch(
+            "ai_email_security.pipeline.call_model", return_value=VALID
+        ) as model:
+            app = start_app(research=True)
+            app.selectbox[0].select("agents").run()
+            app.file_uploader[0].set_value(
+                (
+                    "meeting.eml",
+                    b"Subject: Meeting\n\nWe meet tomorrow.",
+                    "message/rfc822",
+                )
+            ).run()
+            app.button[0].click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(model.call_count, 3)
+        self.assertEqual(app.session_state["report"]["schema_version"], "multiagent-v1")
+        self.assertIn("Agent socjotechniczny", [item.value for item in app.subheader])
+        self.assertTrue(app.get("download_button"))
 
 
 if __name__ == "__main__":

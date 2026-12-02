@@ -1,10 +1,16 @@
 # Porównanie Qwen i Keras
 
-Uruchom run_demo.py w PyCharm, wybierz „Porównaj modele”, dodaj EML i kliknij
+Uruchom run_demo.py w PyCharm, przełącz na tryb badawczy, wybierz „Porównaj modele”, dodaj EML i kliknij
 „Analizuj”. Wyniki są obok siebie, a pod nimi dostępna jest diagnostyka Keras.
 „Zbadaj wpływ fragmentów” wykonuje dodatkową analizę wyłącznie na żądanie.
 Pobierany raport porównania może zawierać cytaty z wiadomości; zwykły eksport
 eksperymentu nie zawiera uzasadnień, sygnałów ani fragmentów tekstu.
+
+Tryb użytkownika domyślnie wykonuje pełną analizę warstwową. Można wskazać EML
+lub wkleić temat i treść. Tryb badawczy pozwala wybrać pojedyncze silniki,
+porównanie, pełny przebieg lub wariant wieloagentowy. Wybór kompletnego artefaktu
+Keras/XGBoost dotyczy tylko danego żądania; jego zgodność jest weryfikowana
+podczas wczytywania, a wskaźnik `current.json` pozostaje bez zmian.
 
 ## Architektura
 
