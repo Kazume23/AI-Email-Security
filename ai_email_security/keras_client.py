@@ -32,7 +32,8 @@ def load_bundle(bundle_id=None):
         return _load_bundle(folder, identifier)
     except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
         raise EngineUnavailable(
-            "Nie można wczytać modelu Keras. Sprawdź pliki modelu i uruchom aplikację przez run_demo.py (UTF-8). Ponowny trening nie musi być potrzebny."
+            "Nie można wczytać modelu Keras. Sprawdź pliki modelu i uruchom aplikację przez run_demo.py (UTF-8). Ponowny trening nie musi być potrzebny.",
+            code="keras_model_unavailable",
         ) from exc
 
 
@@ -114,7 +115,9 @@ def analyze_with_keras(mail):
         if not math.isfinite(score) or not 0 <= score <= 1:
             raise ValueError("Invalid score")
     except (ValueError, TypeError, RuntimeError) as exc:
-        raise AnalysisError("Model Keras nie ukończył analizy.") from exc
+        raise AnalysisError(
+            "Model Keras nie ukończył analizy.", code="keras_inference"
+        ) from exc
     verdict, risk = classify_score(score, metadata["thresholds"])
     recommendations = {
         "safe": "Zachowaj ostrożność przy udostępnianiu danych i otwieraniu załączników.",
@@ -133,6 +136,11 @@ def analyze_with_keras(mail):
         "model_sha256": metadata["model_sha256"],
         "architecture": architecture_of(model),
         "experiment_id": metadata.get("experiment_id"),
+        "model_settings": metadata.get("settings"),
+        "model_versions": {
+            "tensorflow": metadata.get("tensorflow"),
+            "keras": metadata.get("keras"),
+        },
         "score": score,
         "thresholds": metadata["thresholds"],
         "dataset_id": metadata["dataset_id"],

@@ -2,6 +2,7 @@
 url = "http://127.0.0.1:11434/api/chat"
 model = "qwen3:4b"
 timeout = 180
+metadata_timeout = 3
 context = 16384
 output_tokens = 1800
 temperature = 0

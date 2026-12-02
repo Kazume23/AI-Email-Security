@@ -11,6 +11,20 @@ from tests.test_demo import VALID
 class ComparisonTests(unittest.TestCase):
     @patch(
         "ai_email_security.keras_client.analyze_with_keras",
+        return_value=(VALID, {"model": "fake"}),
+    )
+    @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
+    def test_controlled_profile_only_passes_subject_and_body(self, qwen, keras):
+        raw = b"Subject: demo\nFrom: a@example.invalid\nReply-To: b@example.invalid\n\nHello"
+        report = compare(raw, input_profile="subject_body")
+        self.assertEqual(report["comparison_scope"], "shared_subject_body")
+        self.assertEqual(qwen.call_args.args[0], keras.call_args.args[0])
+        self.assertEqual(qwen.call_args.args[1], [])
+        self.assertEqual(set(qwen.call_args.args[0]), {"headers", "text"})
+        self.assertTrue(report["rule_signals"])
+
+    @patch(
+        "ai_email_security.keras_client.analyze_with_keras",
         return_value=(
             VALID,
             {"model": "fake", "score": 0.5, "thresholds": {"low": 0.2, "high": 0.8}},

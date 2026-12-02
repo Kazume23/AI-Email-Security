@@ -45,7 +45,12 @@ def analyze_prepared(mail, signals, engine):
 
 
 def qwen_adapter(mail, signals):
-    return analyze_with_model(mail, signals), {"model": MODEL}
+    diagnostics = {}
+    result = analyze_with_model(mail, signals, diagnostics=diagnostics)
+    return result, {
+        "model": diagnostics.get("response_model") or MODEL,
+        "diagnostics": diagnostics,
+    }
 
 
 def keras_adapter(mail, signals):
