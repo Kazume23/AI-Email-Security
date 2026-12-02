@@ -115,11 +115,9 @@ def train():
     (bundle / "metadata.json").write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
-    pointer = project_path("models") / "current.tmp"
-    pointer.write_text(json.dumps({"bundle": identifier}), encoding="utf-8")
-    pointer.replace(project_path("models") / "current.json")
     print(json.dumps(metadata["validation"], indent=2))
     print("Model saved:", bundle)
+    print("Active model unchanged.")
 
 
 if __name__ == "__main__":

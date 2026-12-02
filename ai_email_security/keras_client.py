@@ -3,47 +3,72 @@ import json
 import math
 from time import perf_counter
 from functools import lru_cache
-from .config import project_path
+from pathlib import Path
+from .config import SETTINGS, project_path
 from .evaluation import classify_score
 from .ollama_client import AnalysisError, EngineUnavailable
 from .text_features import PREPROCESSING_VERSION, mail_text
 
 
-@lru_cache(maxsize=1)
-def load_bundle():
-    try:
-        import tensorflow as tf
-        from .model_layers import MaskedConvPool
+def selected_bundle():
+    selection = SETTINGS.get("keras", {}).get("bundle", "current")
+    if selection == "current":
+        pointer = project_path("models") / "current.json"
+        return json.loads(pointer.read_text(encoding="utf-8"))["bundle"]
+    return selection
 
-        folder = project_path("models")
-        pointer = json.loads((folder / "current.json").read_text(encoding="utf-8"))
-        bundle = folder / pointer["bundle"]
-        if bundle.parent.resolve() != folder.resolve():
+
+def load_bundle(bundle_id=None):
+    try:
+        identifier = selected_bundle() if bundle_id is None else bundle_id
+        folder = project_path("models").resolve()
+        if (
+            not isinstance(identifier, str)
+            or not identifier
+            or Path(identifier).name != identifier
+        ):
             raise ValueError("Invalid model bundle path")
-        metadata = json.loads((bundle / "metadata.json").read_text(encoding="utf-8"))
-        if metadata["preprocessing"] != PREPROCESSING_VERSION:
-            raise ValueError("Incompatible preprocessing")
-        thresholds = metadata["thresholds"]
-        if not 0 <= thresholds["low"] < thresholds["high"] <= 1:
-            raise ValueError("Invalid thresholds")
-        model_path = bundle / "model.keras"
-        with model_path.open("rb") as stream:
-            if (
-                hashlib.file_digest(stream, "sha256").hexdigest()
-                != metadata["model_sha256"]
-            ):
-                raise ValueError("Model checksum mismatch")
-        model = tf.keras.models.load_model(
-            model_path,
-            compile=False,
-            safe_mode=True,
-            custom_objects={"email_security>MaskedConvPool": MaskedConvPool},
-        )
-        return model, metadata
+        return _load_bundle(folder, identifier)
     except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
         raise EngineUnavailable(
             "Nie można wczytać modelu Keras. Sprawdź pliki modelu i uruchom aplikację przez run_demo.py (UTF-8). Ponowny trening nie musi być potrzebny."
         ) from exc
+
+
+@lru_cache(maxsize=1)
+def _load_bundle(folder, identifier):
+    import tensorflow as tf
+    from .model_layers import MaskedConvPool, architecture_of
+
+    bundle = (folder / identifier).resolve()
+    if bundle.parent != folder:
+        raise ValueError("Invalid model bundle path")
+    metadata = json.loads((bundle / "metadata.json").read_text(encoding="utf-8"))
+    if (
+        metadata["model_id"] != identifier
+        or metadata["preprocessing"] != PREPROCESSING_VERSION
+    ):
+        raise ValueError("Incompatible model identity or preprocessing")
+    thresholds = metadata["thresholds"]
+    if not 0 <= thresholds["low"] < thresholds["high"] <= 1:
+        raise ValueError("Invalid thresholds")
+    model_path = bundle / "model.keras"
+    with model_path.open("rb") as stream:
+        if (
+            hashlib.file_digest(stream, "sha256").hexdigest()
+            != metadata["model_sha256"]
+        ):
+            raise ValueError("Model checksum mismatch")
+    model = tf.keras.models.load_model(
+        model_path,
+        compile=False,
+        safe_mode=True,
+        custom_objects={"email_security>MaskedConvPool": MaskedConvPool},
+    )
+    architecture = architecture_of(model)
+    if metadata.get("architecture", architecture) != architecture:
+        raise ValueError("Model architecture does not match metadata")
+    return model, metadata
 
 
 def analyze_with_keras(mail):
@@ -51,6 +76,7 @@ def analyze_with_keras(mail):
     model, metadata = load_bundle()
     loaded = perf_counter()
     from .keras_diagnostics import describe, options
+    from .model_layers import architecture_of
 
     diagnostics = None
     if options().get("enabled", True):
@@ -85,6 +111,9 @@ def analyze_with_keras(mail):
     }
     details = {
         "model": metadata["model_id"],
+        "model_sha256": metadata["model_sha256"],
+        "architecture": architecture_of(model),
+        "experiment_id": metadata.get("experiment_id"),
         "score": score,
         "thresholds": metadata["thresholds"],
         "dataset_id": metadata["dataset_id"],

@@ -6,6 +6,9 @@ context = 16384
 output_tokens = 1800
 temperature = 0
 
+[keras]
+bundle = "current"
+
 [diagnostics]
 enabled = true
 save_logs = true
@@ -40,6 +43,15 @@ max_per_class = 4000
 threshold_steps = 201
 grouping_features = 20000
 grouping_similarity = 0.85
+
+[experiment]
+baseline_id = "20261113T092750Z-ba0ef567"
+baseline_sha256 = "35415918d5dd9c298b522a8b487a5ae3fd71366cdfd4c17e1389dd722dcdd344"
+seeds = [42, 43, 44]
+sequence_lengths = [512, 1024, 2048]
+length_coverage = 0.95
+min_train_groups_per_class = 200
+min_evaluation_groups_per_class = 100
 
 [dataset]
 record = "https://zenodo.org/records/8339691"

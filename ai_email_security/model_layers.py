@@ -1,6 +1,15 @@
 import tensorflow as tf
 
 
+def architecture_of(model):
+    names = {type(layer).__name__ for layer in model.layers}
+    if names & {"MaskedConvPool", "Conv1D"}:
+        return "conv1d"
+    if "GlobalAveragePooling1D" in names:
+        return "average"
+    return "unknown"
+
+
 @tf.keras.utils.register_keras_serializable(package="email_security")
 class MaskedConvPool(tf.keras.layers.Layer):
     def __init__(self, filters=64, kernel_size=3, **kwargs):

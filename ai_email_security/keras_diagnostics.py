@@ -109,19 +109,13 @@ def input_stats(model, text):
 
 
 def describe(model, metadata, mail):
-    names = {type(layer).__name__ for layer in model.layers}
-    architecture = (
-        "conv1d"
-        if names & {"MaskedConvPool", "Conv1D"}
-        else "average"
-        if "GlobalAveragePooling1D" in names
-        else "unknown"
-    )
+    from .model_layers import architecture_of
+
     return {
         "model_id": metadata["model_id"],
         "model_sha256": metadata["model_sha256"],
         "experiment_id": metadata.get("experiment_id"),
-        "architecture": architecture,
+        "architecture": architecture_of(model),
         "preprocessing": metadata["preprocessing"],
         "dataset_id": metadata.get("dataset_id"),
         "subject_chars": len(mail["headers"]["Subject"]),
