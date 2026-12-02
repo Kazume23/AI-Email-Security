@@ -23,6 +23,7 @@ from ai_email_security.ollama_client import AnalysisError, EngineUnavailable
 from ai_email_security.xgboost_features import predict_feature_scores
 from prepare_data import text_digest
 from train_xgboost import run_training
+from evaluate_xgboost import evaluate_frozen
 
 
 def fixture(texts, labels):
@@ -42,6 +43,18 @@ def fixture(texts, labels):
 
 
 class TfidfTests(unittest.TestCase):
+    def test_unapproved_data_cannot_start_training(self):
+        with (
+            patch(
+                "train_xgboost.approved_training_manifest",
+                side_effect=ValueError("rejected"),
+            ),
+            patch("train_xgboost.fit_features") as fit,
+        ):
+            with self.assertRaises(ValueError):
+                run_training(Path("rejected"), 42)
+            fit.assert_not_called()
+
     def test_training_uses_explicit_approved_splits_and_native_serialization(self):
         parts = {
             "train": fixture(
@@ -57,6 +70,10 @@ class TfidfTests(unittest.TestCase):
             ),
             "validation": fixture(
                 ["blue circle drawing", "orange square drawing"], [0, 1]
+            ),
+            "test": fixture(["blue shape painting", "orange shape painting"], [0, 1]),
+            "independent": fixture(
+                ["blue paper design", "orange paper design"], [0, 1]
             ),
         }
         manifest = {
@@ -121,6 +138,47 @@ class TfidfTests(unittest.TestCase):
                 self.assertEqual(counts[1], 0)
                 self.assertEqual(pointer.read_bytes(), original)
                 self.assertFalse((models / "xgboost" / "current.json").exists())
+                selection_path = output / "selection.json"
+                modified = {**selection, "selected_depth": 100}
+                selection_path.write_text(json.dumps(modified), encoding="utf-8")
+                with (
+                    patch(
+                        "evaluate_xgboost.approved_training_manifest",
+                        return_value=manifest,
+                    ),
+                    patch("evaluate_xgboost.load_training_split") as load_split,
+                ):
+                    with self.assertRaisesRegex(ValueError, "validation rule"):
+                        evaluate_frozen(output, root)
+                    load_split.assert_not_called()
+                selection_path.write_text(json.dumps(selection), encoding="utf-8")
+                with (
+                    patch(
+                        "evaluate_xgboost.approved_training_manifest",
+                        return_value=manifest,
+                    ),
+                    patch(
+                        "evaluate_xgboost.project_path",
+                        side_effect=lambda key: root / key,
+                    ),
+                    patch("evaluate_xgboost.read_bundle", wraps=read_bundle) as loaded,
+                ):
+
+                    def load_final(folder, manifest, name):
+                        loaded.assert_called_once()
+                        return parts[name]
+
+                    with patch(
+                        "evaluate_xgboost.load_training_split", side_effect=load_final
+                    ):
+                        final = evaluate_frozen(output, root)
+                        with self.assertRaises(FileExistsError):
+                            evaluate_frozen(output, root)
+                final_report = json.loads(
+                    (final / "summary.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(final_report["model_id"], bundle_id)
+                self.assertEqual(final_report["independent"]["count"], 2)
                 with self.assertRaises(ValueError):
                     read_bundle(bundle, bundle_id, "incorrect")
                 with patch.object(xgboost_client, "project_path", return_value=models):
