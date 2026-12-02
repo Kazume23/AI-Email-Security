@@ -69,14 +69,14 @@ class AnalysisSession:
             for engine in selected
         }
 
-    def qwen_role(self, role, data, input_profile):
+    def qwen_role(self, role, make_data, input_profile):
         system = ROLE_PROMPTS[role]
         stage_name = f"qwen_{role}"
 
         def run():
             diagnostics = {}
             analysis = call_model(
-                data, system=system, role=role, diagnostics=diagnostics
+                make_data(), system=system, role=role, diagnostics=diagnostics
             )
             return build_report(
                 self.mail,
@@ -110,24 +110,48 @@ class AnalysisSession:
             engines=chosen, bundles=bundles, input_profile=input_profile
         )
         excluded = tuple(engine for engine in PIPELINE_ENGINES if engine not in chosen)
-        email, _ = engine_input(self.mail, self.signals, ENGINES["qwen"], input_profile)
-        data = final_data(
-            email, self.technical if include_technical else None, results, excluded
-        )
+
+        def make_data():
+            email, _ = engine_input(
+                self.mail, self.signals, ENGINES["qwen"], input_profile
+            )
+            return final_data(
+                email, self.technical if include_technical else None, results, excluded
+            )
+
         final = self.qwen_role(
             "final",
-            data,
+            make_data,
             "layered_full" if include_technical else "layered_subject_body",
         )
         with step(self.progress, "report"):
-            return self.layered_report(
-                results, final, excluded, include_technical, started
+            return self.decision_report(
+                "layered-v1", results, final, excluded, include_technical, started
             )
 
-    def layered_report(self, results, final, excluded, include_technical, started):
-        missing = [
-            engine for engine, item in results.items() if item["status"] != "success"
+    def decision_report(
+        self, schema, results, final, excluded, include_technical, started
+    ):
+        issues = [
+            {
+                "stage": engine,
+                "status": item["status"],
+                "error_code": (item.get("error") or {}).get("code"),
+            }
+            for engine, item in results.items()
+            if item["status"] != "success"
         ]
+        if include_technical:
+            reputation = self.technical["reputation"]
+            if reputation["status"] in ("partial", "unavailable"):
+                issues.append(
+                    {
+                        "stage": "reputation",
+                        "status": reputation["status"],
+                        "error_code": reputation.get("error_code"),
+                    }
+                )
+        missing = [issue["stage"] for issue in issues]
         status = (
             "incomplete"
             if final["status"] != "success"
@@ -135,8 +159,40 @@ class AnalysisSession:
             if missing
             else "completed"
         )
+        if final["status"] != "success":
+            issues.append(
+                {
+                    "stage": final["role"],
+                    "status": final["status"],
+                    "error_code": (final.get("error") or {}).get("code"),
+                }
+            )
+        limitations = []
+        if missing:
+            limitations.append(
+                "Część etapów nie dostarczyła pełnego wyniku: "
+                + ", ".join(missing)
+                + ". Brak wyniku nie oznacza braku zagrożeń."
+            )
+        if final["status"] != "success":
+            limitations.append(
+                "Końcowa decyzja nie została ukończona; dostępne są wcześniejsze wyniki i obserwacje, bez zastępczego werdyktu."
+            )
+        if excluded:
+            limitations.append(
+                "Celowo pominięte etapy w tym wariancie badawczym: "
+                + ", ".join(excluded)
+                + "."
+            )
+        independent_seconds = sum(item["seconds"] for item in results.values())
+        component_seconds = (
+            self.parsing_seconds
+            + (self.technical_seconds if include_technical else 0)
+            + independent_seconds
+            + final["seconds"]
+        )
         return {
-            "schema_version": "layered-v1",
+            "schema_version": schema,
             "code_version": __version__,
             "analysis_id": uuid4().hex,
             "analyzed_at": datetime.now(timezone.utc).isoformat(),
@@ -148,10 +204,15 @@ class AnalysisSession:
             "rule_signals": self.signals if include_technical else [],
             "excluded_stages": list(excluded),
             "missing_stages": missing,
+            "stage_issues": issues,
+            "limitations": limitations,
             "results": results,
             "final": final,
             "parsing_seconds": self.parsing_seconds,
             "technical_seconds": self.technical_seconds,
+            "independent_seconds": independent_seconds,
+            "final_seconds": final["seconds"],
+            "component_seconds": component_seconds,
             "total_seconds": self.parsing_seconds
             + self.technical_seconds
             + perf_counter()

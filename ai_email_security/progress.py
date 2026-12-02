@@ -13,8 +13,9 @@ def emit(progress, stage, status, seconds=None):
 def step(progress, stage):
     started = perf_counter()
     emit(progress, stage, "running")
+    outcome = {"status": "success"}
     try:
-        yield
+        yield outcome
     except Exception as exc:
         emit(
             progress,
@@ -24,4 +25,4 @@ def step(progress, stage):
         )
         raise
     else:
-        emit(progress, stage, "success", perf_counter() - started)
+        emit(progress, stage, outcome["status"], perf_counter() - started)

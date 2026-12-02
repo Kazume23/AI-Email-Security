@@ -37,7 +37,10 @@ def analyze_case(index, raw, analyze_one):
     try:
         if not isinstance(raw, bytes) or not raw or len(raw) > MAX_BYTES:
             raise InputError("Plik jest pusty, nieprawidłowy lub za duży.")
-        result["report"] = analyze_one(raw)
+        report = analyze_one(raw)
+        result["report"] = report
+        if report.get("status") in ("limited", "incomplete"):
+            result["status"] = report["status"]
     except InputError:
         result.update(
             status="rejected",

@@ -38,6 +38,12 @@ Qwen) i status wykonania. Nie jest to mechaniczne połączenie werdyktów; dotyc
 `compare()` nadal nie tworzy wspólnej decyzji. `AnalysisSession` przechowuje identyczne
 wyniki pośrednie w pamięci na czas jednego żądania. Dzięki temu badanie wariantów
 może ponownie użyć tych samych predykcji, nie dokonując kolejnej inferencji.
+Status `completed` oznacza wykonanie wybranych etapów, `limited` poprawny końcowy
+werdykt z niepełnymi wynikami wcześniejszych etapów, a `incomplete` brak końcowej
+odpowiedzi. Żaden błąd nie jest zamieniany na werdykt `safe`. Pola `stage_issues`
+i `limitations` oddzielają ograniczenia techniczne od oceny ryzyka. Przy badaniach
+z ponownym użyciem wyników `component_seconds` sumuje zmierzone czasy składowych
+danej konfiguracji; nie jest drugim pomiarem jej czasu ściennego.
 
 Qwen zachowuje dotychczasowe pola i dodatkowo zwraca wieloetykietowe `categories`
 ze stałego słownika zagrożeń oraz listę `limitations`. Bieżące odpowiedzi muszą

@@ -189,13 +189,19 @@ def read_eml(raw, *, progress=None):
                     raise InputError("Wiadomość przekracza limit liczby załączników.")
                 payload = part.get_payload(decode=True)
                 payload = None if part.defects else payload
-                with step(progress, "attachment_extraction"):
+                with step(progress, "attachment_extraction") as outcome:
                     metadata = attachment_metadata(
                         part.get_filename() or "(bez nazwy)",
                         part.get_content_type(),
                         payload,
                     )
-                    attachments.append(extractor.extract(metadata, payload))
+                    attachment = extractor.extract(metadata, payload)
+                    attachments.append(attachment)
+                    extraction_status = attachment["extraction"]["status"]
+                    if extraction_status in ("partial", "unsupported", "limited"):
+                        outcome["status"] = "limited"
+                    elif extraction_status == "error":
+                        outcome["status"] = "error"
                 continue
             if part.is_multipart():
                 children = part.get_payload()

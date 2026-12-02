@@ -1,10 +1,16 @@
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from ai_email_security.batch import analyze_batch
 from ai_email_security.eml_reader import InputError, read_eml
-from ai_email_security.ollama_client import EngineUnavailable
-from ai_email_security.pipeline import analyze_pipeline, prepare_eml, prepare_text
+from ai_email_security.ollama_client import AnalysisError, EngineUnavailable
+from ai_email_security.pipeline import (
+    analyze_pipeline,
+    analyze_pipeline_text,
+    prepare_eml,
+    prepare_text,
+)
 from ai_email_security.qwen_prompts import FINAL, INDEPENDENT, compact_result
 from ai_email_security.rules import inspect_technical
 from tests.test_demo import VALID
@@ -195,3 +201,149 @@ class FinalDecisionTests(unittest.TestCase):
         self.assertTrue(compact["explanation_abridged"])
         self.assertTrue(compact["limitations"]["abridged"])
         self.assertNotIn("do not copy", json.dumps(compact))
+
+    @patch("ai_email_security.pipeline.call_model", return_value=VALID)
+    @patch(
+        "ai_email_security.analyzer.analyze_with_model",
+        side_effect=AnalysisError("private message", code="timeout"),
+    )
+    @patch(
+        "ai_email_security.xgboost_client.analyze_with_xgboost",
+        return_value=(VALID, {"model": "xgb"}),
+    )
+    @patch(
+        "ai_email_security.keras_client.analyze_with_keras",
+        side_effect=EngineUnavailable("private path", code="keras_model_unavailable"),
+    )
+    def test_partial_failures_do_not_prevent_valid_final(
+        self, keras, xgboost, independent, final
+    ):
+        events = []
+        report = analyze_pipeline_text(
+            "Meeting", "Our meeting is Friday.", progress=events.append
+        )
+        self.assertEqual(report["status"], "limited")
+        self.assertEqual(report["missing_stages"], ["keras", "qwen"])
+        self.assertEqual(report["results"]["xgboost"]["status"], "success")
+        self.assertEqual(report["final"]["status"], "success")
+        self.assertEqual(report["final"]["verdict"], VALID["verdict"])
+        previous = final.call_args.args[0]["previous_results"]
+        self.assertIsNone(previous["keras"]["verdict"])
+        self.assertEqual(previous["keras"]["status"], "unavailable")
+        self.assertEqual(previous["qwen"]["error_code"], "timeout")
+        self.assertIsNone(previous["qwen"]["risk"])
+        self.assertNotIn("private message", json.dumps(report))
+        self.assertNotIn("private path", json.dumps(report))
+        self.assertIn(
+            ("qwen_final", "success"), [(e["stage"], e["status"]) for e in events]
+        )
+
+    @patch(
+        "ai_email_security.xgboost_client.analyze_with_xgboost",
+        return_value=(VALID, {"model": "xgb"}),
+    )
+    @patch(
+        "ai_email_security.keras_client.analyze_with_keras",
+        return_value=(VALID, {"model": "keras"}),
+    )
+    def test_final_http_failure_and_invalid_json_keep_independent_results(
+        self, keras, xgboost
+    ):
+        valid = {
+            "done": True,
+            "done_reason": "stop",
+            "model": "qwen3:4b",
+            "message": {"content": json.dumps(VALID)},
+        }
+        invalid = {**valid, "message": {"content": "not-json"}}
+        for failure, code in (
+            (AnalysisError("private", code="timeout"), "timeout"),
+            ((invalid, 100), "invalid_json"),
+        ):
+            with (
+                self.subTest(code=code),
+                patch(
+                    "ai_email_security.ollama_client.http_json",
+                    side_effect=[(valid, 100), failure],
+                ) as transport,
+            ):
+                report = analyze_pipeline(b"Subject: Meeting\n\nWe meet tomorrow.")
+            self.assertEqual(transport.call_count, 2)
+            self.assertEqual(report["status"], "incomplete")
+            self.assertTrue(
+                all(item["status"] == "success" for item in report["results"].values())
+            )
+            self.assertIsNone(report["final"]["verdict"])
+            self.assertIsNone(report["final"]["risk"])
+            self.assertEqual(report["final"]["error"]["code"], code)
+            self.assertEqual(report["stage_issues"][-1]["stage"], "final")
+            self.assertIsNotNone(report["technical"])
+            self.assertNotIn("private", json.dumps(report))
+
+    @patch("ai_email_security.pipeline.final_data", side_effect=ValueError("private"))
+    @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
+    @patch(
+        "ai_email_security.xgboost_client.analyze_with_xgboost",
+        return_value=(VALID, {"model": "xgb"}),
+    )
+    @patch(
+        "ai_email_security.keras_client.analyze_with_keras",
+        return_value=(VALID, {"model": "keras"}),
+    )
+    def test_final_preparation_failure_is_contained(
+        self, keras, xgboost, independent, data
+    ):
+        report = analyze_pipeline_text("Meeting", "We meet tomorrow.")
+        self.assertEqual(report["status"], "incomplete")
+        self.assertIsNone(report["final"]["verdict"])
+        self.assertEqual(report["results"]["qwen"]["status"], "success")
+
+    @patch("ai_email_security.ollama_client.http_json")
+    @patch(
+        "ai_email_security.xgboost_client.analyze_with_xgboost",
+        return_value=(VALID, {"model": "xgb"}),
+    )
+    @patch(
+        "ai_email_security.keras_client.analyze_with_keras",
+        return_value=(VALID, {"model": "keras"}),
+    )
+    def test_input_budget_failure_keeps_classifiers_without_sending_clipped_data(
+        self, keras, xgboost, http
+    ):
+        report = analyze_pipeline_text("Meeting", "ą" * 8000)
+        http.assert_not_called()
+        self.assertEqual(report["results"]["qwen"]["error"]["code"], "input_limit")
+        self.assertEqual(report["final"]["error"]["code"], "input_limit")
+        self.assertEqual(report["results"]["keras"]["status"], "success")
+        self.assertIsNone(report["final"]["verdict"])
+
+    @patch("ai_email_security.pipeline.call_model", return_value=VALID)
+    @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
+    @patch(
+        "ai_email_security.rules.check_reputation",
+        return_value=({"status": "unavailable", "error_code": "missing_key"}, []),
+    )
+    def test_optional_reputation_problem_is_visible(
+        self, reputation, independent, final
+    ):
+        events = []
+        session = prepare_text(
+            "Meeting", "We meet Friday.", reputation=True, progress=events.append
+        )
+        report = session.layered(engines=["qwen"])
+        self.assertEqual(report["status"], "limited")
+        self.assertEqual(report["missing_stages"], ["reputation"])
+        self.assertIn(
+            ("reputation", "unavailable"),
+            [(event["stage"], event["status"]) for event in events],
+        )
+        self.assertEqual(report["stage_issues"][0]["error_code"], "missing_key")
+
+    def test_batch_keeps_limited_and_incomplete_reports(self):
+        reports = [
+            {"status": "limited", "final": {"verdict": "suspicious"}},
+            {"status": "incomplete", "final": {"verdict": None}},
+        ]
+        batch = analyze_batch([b"a", b"b"], analyze_one=Mock(side_effect=reports))
+        self.assertEqual(batch["statuses"], {"limited": 1, "incomplete": 1})
+        self.assertEqual([item["report"] for item in batch["results"]], reports)

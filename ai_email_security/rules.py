@@ -16,10 +16,14 @@ def inspect_technical(mail, *, reputation=False, progress=None):
     with step(progress, "urls"):
         urls, url_signals = inspect_urls(mail)
     signals.extend(url_signals)
-    with step(progress if reputation else None, "reputation"):
+    with step(progress if reputation else None, "reputation") as outcome:
         reputation_report, reputation_signals = check_reputation(
             urls, consent=reputation
         )
+        if reputation_report["status"] in ("partial", "unavailable"):
+            outcome["status"] = (
+                "limited" if reputation_report["status"] == "partial" else "unavailable"
+            )
     signals.extend(reputation_signals)
     with step(progress, "attachments"):
         attachments, attachment_signals = inspect_attachments(mail)
