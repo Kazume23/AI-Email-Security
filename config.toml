@@ -65,6 +65,26 @@ min_train_groups_per_class = 200
 min_evaluation_groups_per_class = 100
 grouping_batch_size = 512
 
+[corpus_profiles.real_pl]
+languages = ["pl"]
+data_origin = "real"
+
+[corpus_profiles.real_bilingual]
+languages = ["en", "pl"]
+data_origin = "real"
+
+[corpus_profiles.synthetic_en]
+languages = ["en"]
+data_origin = "synthetic"
+
+[corpus_profiles.synthetic_pl]
+languages = ["pl"]
+data_origin = "synthetic"
+
+[corpus_profiles.synthetic_bilingual]
+languages = ["en", "pl"]
+data_origin = "synthetic"
+
 [dataset]
 record = "https://zenodo.org/records/8339691"
 url = "https://zenodo.org/records/8339691/files/"

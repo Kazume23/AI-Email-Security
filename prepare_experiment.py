@@ -150,7 +150,7 @@ def candidate_specs(path):
     ], folder
 
 
-def is_reviewed(spec):
+def source_reviewed(spec):
     required = (
         "publisher_url",
         "version",
@@ -162,8 +162,6 @@ def is_reviewed(spec):
     )
     return (
         spec.get("review_status") == "accepted"
-        and spec.get("language") == "en"
-        and spec.get("synthetic") is False
         and spec.get("research_allowed") is True
         and all(
             isinstance(spec.get(key), str) and spec[key].strip() for key in required
@@ -171,7 +169,15 @@ def is_reviewed(spec):
     )
 
 
-def load_candidates(specs, base, audit_only=False):
+def is_reviewed(spec):
+    return (
+        source_reviewed(spec)
+        and spec.get("language") == "en"
+        and spec.get("synthetic") is False
+    )
+
+
+def load_candidates(specs, base, audit_only=False, *, enrich=None):
     frames, hashes, failures, seen = [], {}, {}, set()
     for spec in specs:
         identifier, source, role = (spec.get(key) for key in ("id", "source", "role"))
@@ -210,6 +216,8 @@ def load_candidates(specs, base, audit_only=False):
             raise ValueError("Candidate must be a text CSV or JSONL")
         frame = frame.rename(columns=spec.get("columns", {}))
         records = normalize(frame, source, role, spec.get("label_map"))
+        if enrich is not None:
+            enrich(records, frame, spec)
         records["candidate"] = identifier
         frames.append(records)
     return frames, hashes, failures

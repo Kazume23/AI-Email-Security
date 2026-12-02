@@ -10,14 +10,22 @@ from ai_email_security.config import SETTINGS, project_path
 from ai_email_security.text_features import prepare_text
 
 
-def normalized_template(text):
+def normalized_template(text, *, unicode_text=False):
     text = re.sub(r"https?://\S+|\S+@\S+", " entity ", text.casefold())
+    if unicode_text:
+        return re.sub(r"[\W\d_]+", " ", text)
     return re.sub(r"\d+|[^a-z\s]", " ", text)
 
 
-def template_groups(texts, campaigns=None, *, include_heuristic=False):
+def template_groups(
+    texts, campaigns=None, *, families=None, unicode_text=False, include_heuristic=False
+):
     settings = SETTINGS["training"]
-    templates = texts.map(normalized_template).str.split().str.join(" ")
+    templates = (
+        texts.map(lambda text: normalized_template(text, unicode_text=unicode_text))
+        .str.split()
+        .str.join(" ")
+    )
     codes, unique = pd.factorize(templates, sort=False)
     if not len(unique):
         empty = np.array([], dtype=str)
@@ -48,10 +56,12 @@ def template_groups(texts, campaigns=None, *, include_heuristic=False):
         if include_heuristic
         else None
     )
-    if campaigns is not None:
-        links = pd.DataFrame({"template": codes, "campaign": campaigns.to_numpy()})
-        links = links[links["campaign"].notna() & links["campaign"].ne("")]
-        first = links.groupby("campaign")["template"].transform("first")
+    for memberships in (campaigns, families):
+        if memberships is None:
+            continue
+        links = pd.DataFrame({"template": codes, "membership": memberships.to_numpy()})
+        links = links[links["membership"].notna() & links["membership"].ne("")]
+        first = links.groupby("membership")["template"].transform("first")
         graph = graph + csr_matrix(
             (np.ones(len(links)), (links["template"], first)), shape=(size, size)
         )
