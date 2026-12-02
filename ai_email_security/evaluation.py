@@ -99,3 +99,19 @@ def classify_score(score, thresholds):
     if score < thresholds["high"]:
         return "suspicious", "medium"
     return "dangerous", "high"
+
+
+def text_classifier_analysis(score, thresholds, model_name):
+    verdict, risk = classify_score(score, thresholds)
+    recommendations = {
+        "safe": "Zachowaj ostrożność przy udostępnianiu danych i otwieraniu załączników.",
+        "suspicious": "Zweryfikuj prośbę przez znany, niezależny kanał kontaktu.",
+        "dangerous": "Wstrzymaj działanie i zweryfikuj wiadomość z nadawcą przez niezależny kanał.",
+    }
+    return {
+        "verdict": verdict,
+        "risk": risk,
+        "evidence": [],
+        "explanation": f"Klasyfikacja na podstawie tematu i treści. Model {model_name} nie wyznacza przyczyn dla pojedynczych fragmentów tekstu.",
+        "recommendation": recommendations[verdict],
+    }

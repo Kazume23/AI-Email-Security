@@ -17,6 +17,9 @@ from ai_email_security.tfidf_features import (
 )
 from ai_email_security.artifacts import sha256_file
 from ai_email_security.xgboost_artifact import read_bundle
+from ai_email_security import xgboost_client
+from ai_email_security.analyzer import analyze_text
+from ai_email_security.ollama_client import AnalysisError, EngineUnavailable
 from ai_email_security.xgboost_features import predict_feature_scores
 from prepare_data import text_digest
 from train_xgboost import run_training
@@ -120,6 +123,24 @@ class TfidfTests(unittest.TestCase):
                 self.assertFalse((models / "xgboost" / "current.json").exists())
                 with self.assertRaises(ValueError):
                     read_bundle(bundle, bundle_id, "incorrect")
+                with patch.object(xgboost_client, "project_path", return_value=models):
+                    with self.assertRaises(EngineUnavailable):
+                        analyze_text("Blue", "Circle drawing", engine="xgboost")
+                    report = analyze_text(
+                        "Blue", "Circle drawing", engine="xgboost", bundle_id=bundle_id
+                    )
+                    self.assertAlmostEqual(report["score"], scores[0], places=6)
+                    self.assertEqual(report["model"], bundle_id)
+                    first = xgboost_client.load_bundle(bundle_id)[0]
+                    self.assertIs(first, xgboost_client.load_bundle(bundle_id)[0])
+                    with self.assertRaisesRegex(AnalysisError, "znanych cech"):
+                        analyze_text(
+                            "Unseenword", "", engine="xgboost", bundle_id=bundle_id
+                        )
+                    (bundle / "vectorizer.json").write_text("{}", encoding="utf-8")
+                    with self.assertRaises(EngineUnavailable):
+                        xgboost_client.load_bundle(bundle_id)
+                xgboost_client._load_bundle.cache_clear()
 
     def test_feature_fit_uses_only_training_and_preserves_polish(self):
         training = [

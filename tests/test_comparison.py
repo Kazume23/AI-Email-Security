@@ -9,6 +9,35 @@ from tests.test_demo import VALID
 
 
 class ComparisonTests(unittest.TestCase):
+    @patch(
+        "ai_email_security.xgboost_client.analyze_with_xgboost",
+        side_effect=EngineUnavailable("private"),
+    )
+    @patch(
+        "ai_email_security.keras_client.analyze_with_keras",
+        return_value=(VALID, {"model": "fake"}),
+    )
+    @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
+    def test_explicit_third_engine_and_bundle_selection(self, qwen, keras, xgboost):
+        raw = b"Subject: demo\n\nHello"
+        report = compare(raw)
+        self.assertEqual(list(report["results"]), ["keras", "qwen"])
+        xgboost.assert_not_called()
+        with patch("ai_email_security.comparison.read_eml", wraps=read_eml) as parser:
+            report = compare(
+                raw,
+                engines=["keras", "xgboost", "qwen"],
+                bundles={"keras": "fixed-keras", "xgboost": "fixed-xgb"},
+            )
+        parser.assert_called_once()
+        self.assertEqual(list(report["results"]), ["keras", "xgboost", "qwen"])
+        self.assertEqual(report["results"]["xgboost"]["status"], "unavailable")
+        self.assertIsNone(report["results"]["xgboost"]["verdict"])
+        self.assertIsNone(report["agreement"])
+        self.assertEqual(keras.call_args.args[1], "fixed-keras")
+        self.assertEqual(xgboost.call_args.args[1], "fixed-xgb")
+        self.assertEqual(report["results"]["qwen"]["status"], "success")
+
     @patch("ai_email_security.comparison.read_eml")
     @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
     def test_prepared_comparison_can_run_selected_engine(self, qwen, parser):

@@ -1,8 +1,6 @@
-from pathlib import Path
-
 import numpy as np
 
-from .artifacts import sha256_file, read_json, write_json
+from .artifacts import bundle_directory, sha256_file, read_json, write_json
 from .config import SETTINGS
 from .text_features import PREPROCESSING_VERSION
 from .tfidf_features import restore_vectorizer, vectorizer_state
@@ -12,21 +10,6 @@ MODEL_SCHEMA = "xgboost-model-v1"
 MODEL_FILE = "model.ubj"
 VECTOR_FILE = "vectorizer.json"
 METADATA_FILE = "metadata.json"
-
-
-def bundle_directory(folder, identifier):
-    folder = Path(folder).resolve()
-    if (
-        not isinstance(identifier, str)
-        or not identifier
-        or Path(identifier).name != identifier
-        or any(separator in identifier for separator in ("/", "\\", ":"))
-    ):
-        raise ValueError("Invalid XGBoost model bundle ID")
-    directory = (folder / identifier).resolve()
-    if directory.parent != folder:
-        raise ValueError("Invalid XGBoost model bundle path")
-    return directory
 
 
 def limited_file(directory, name, maximum):
@@ -78,8 +61,14 @@ def load_artifacts(directory, metadata):
         or sha256_file(vector_file) != metadata["vectorizer_sha256"]
     ):
         raise ValueError("XGBoost artifact checksum mismatch")
-    vectorizer = restore_vectorizer(read_json(vector_file))
-    model = xgboost.XGBClassifier()
+    vector_state = read_json(vector_file)
+    if vector_state.get("settings") != metadata["feature_settings"]:
+        raise ValueError("XGBoost feature settings do not match the vectorizer")
+    vectorizer = restore_vectorizer(vector_state)
+    threads = metadata["parameters"]["n_jobs"]
+    if type(threads) is not int or not 1 <= threads <= 8:
+        raise ValueError("Invalid XGBoost CPU thread count")
+    model = xgboost.XGBClassifier(n_jobs=threads, device="cpu")
     model.load_model(model_file)
     if (
         model.get_booster().num_features() != len(vectorizer.idf_)

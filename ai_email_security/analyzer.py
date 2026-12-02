@@ -6,25 +6,27 @@ from .rules import find_signals
 from .ollama_client import analyze_with_model, MODEL
 
 
-def analyze(raw, engine="qwen"):
+def analyze(raw, engine="qwen", *, bundle_id=None):
+    return analyze_input(lambda: read_eml(raw), engine, bundle_id)
+
+
+def analyze_text(subject, body, engine="qwen", *, bundle_id=None):
+    return analyze_input(lambda: read_text(subject, body), engine, bundle_id)
+
+
+def analyze_message(mail, engine="qwen", *, bundle_id=None):
+    return analyze_input(lambda: mail, engine, bundle_id)
+
+
+def analyze_input(read, engine, bundle_id):
     if engine not in ENGINES:
         raise ValueError("Unknown analysis engine")
-    return analyze_message(read_eml(raw), engine)
+    validate_bundle_selection(engine, bundle_id)
+    mail = read()
+    return analyze_prepared(mail, find_signals(mail), engine, bundle_id=bundle_id)
 
 
-def analyze_text(subject, body, engine="qwen"):
-    if engine not in ENGINES:
-        raise ValueError("Unknown analysis engine")
-    return analyze_message(read_text(subject, body), engine)
-
-
-def analyze_message(mail, engine="qwen"):
-    if engine not in ENGINES:
-        raise ValueError("Unknown analysis engine")
-    return analyze_prepared(mail, find_signals(mail), engine)
-
-
-def analyze_prepared(mail, signals, engine, *, language=None):
+def analyze_prepared(mail, signals, engine, *, language=None, bundle_id=None):
     language = mail.get("language") if language is None else language
     if engine == "keras":
         from .keras_diagnostics import (
@@ -39,7 +41,7 @@ def analyze_prepared(mail, signals, engine, *, language=None):
             started = perf_counter()
             record = new_record()
             try:
-                report = _analyze(mail, signals, engine, language)
+                report = _analyze(mail, signals, engine, language, bundle_id)
             except Exception as exc:
                 error_record(record, exc, started)
                 raise
@@ -53,7 +55,7 @@ def analyze_prepared(mail, signals, engine, *, language=None):
             report["diagnostics"] = diagnostics
             write_log(diagnostics)
             return report
-    return _analyze(mail, signals, engine, language)
+    return _analyze(mail, signals, engine, language, bundle_id)
 
 
 def qwen_adapter(mail, signals):
@@ -65,20 +67,60 @@ def qwen_adapter(mail, signals):
     }
 
 
-def keras_adapter(mail, signals):
+def keras_adapter(mail, signals, bundle_id=None):
     from .keras_client import analyze_with_keras
 
-    return analyze_with_keras(mail)
+    return (
+        analyze_with_keras(mail)
+        if bundle_id is None
+        else analyze_with_keras(mail, bundle_id)
+    )
+
+
+def xgboost_adapter(mail, signals, bundle_id=None):
+    from .xgboost_client import analyze_with_xgboost
+
+    return (
+        analyze_with_xgboost(mail)
+        if bundle_id is None
+        else analyze_with_xgboost(mail, bundle_id)
+    )
 
 
 ENGINES = {
-    "keras": {"run": keras_adapter, "input": "subject_body", "model": None},
+    "keras": {
+        "run": keras_adapter,
+        "input": "subject_body",
+        "model": None,
+        "selectable_bundle": True,
+    },
+    "xgboost": {
+        "run": xgboost_adapter,
+        "input": "subject_body",
+        "model": None,
+        "selectable_bundle": True,
+    },
     "qwen": {"run": qwen_adapter, "input": "email_metadata_rules", "model": MODEL},
 }
 
 
-def _analyze(mail, signals, engine, language):
-    result, details = ENGINES[engine]["run"](mail, signals)
+def validate_bundle_selection(engine, bundle_id):
+    if bundle_id is not None and (
+        not ENGINES[engine].get("selectable_bundle")
+        or not isinstance(bundle_id, str)
+        or not bundle_id
+    ):
+        raise ValueError("Invalid engine bundle selection")
+
+
+def _analyze(mail, signals, engine, language, bundle_id):
+    adapter = ENGINES[engine]
+    validate_bundle_selection(engine, bundle_id)
+    result, details = (
+        adapter["run"](mail, signals)
+        if bundle_id is None
+        else adapter["run"](mail, signals, bundle_id)
+    )
     limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Nie skanowano zawartości załączników ani stron docelowych."
     if mail.get("input_kind") == "pasted":
         limitations += (
@@ -86,9 +128,11 @@ def _analyze(mail, signals, engine, language):
         )
     if details.get("training_data_origin") == "synthetic":
         limitations += " Model wytrenowano na danych syntetycznych; wynik nie potwierdza jakości na rzeczywistej poczcie."
+    if engine == "keras" and details.get("research_profile") == "historical":
+        limitations += " Historyczny model Keras wykazywał nadmiar alarmów w próbach rozwojowych; nie potwierdzono poprawy na nowych danych."
     if language is not None:
         details["language"] = language
-        if engine == "keras":
+        if adapter.get("selectable_bundle"):
             supported = details.get("training_languages", ["en"])
             details["language_scope"] = (
                 "training_scope" if language["code"] in supported else "limited"

@@ -3,13 +3,14 @@ from time import perf_counter
 from uuid import uuid4
 
 from . import __version__
-from .analyzer import ENGINES, analyze_prepared
+from .analyzer import ENGINES, analyze_prepared, validate_bundle_selection
 from .eml_reader import read_eml, read_text
 from .ollama_client import EngineUnavailable, error_details
 from .rules import find_signals
 
 
 INPUT_PROFILES = ("existing_systems", "subject_body")
+DEFAULT_ENGINES = ("keras", "qwen")
 
 
 def engine_input(mail, signals, adapter, profile):
@@ -79,17 +80,32 @@ def capture_result(engine, model, input_profile, run):
     return item
 
 
-def run_engine(mail, signals, engine, input_profile="existing_systems"):
+def run_engine(mail, signals, engine, input_profile="existing_systems", bundle_id=None):
     adapter = ENGINES[engine]
 
     def run():
         model_mail, model_signals = engine_input(mail, signals, adapter, input_profile)
         return analyze_prepared(
-            model_mail, model_signals, engine, language=mail.get("language")
+            model_mail,
+            model_signals,
+            engine,
+            language=mail.get("language"),
+            bundle_id=bundle_id,
         )
 
     profile = "subject_body" if input_profile == "subject_body" else adapter["input"]
-    return capture_result(engine, adapter["model"], profile, run)
+    return capture_result(engine, bundle_id or adapter["model"], profile, run)
+
+
+def resolve_engines(engines=None):
+    selected = tuple(DEFAULT_ENGINES if engines is None else engines)
+    if (
+        not selected
+        or len(set(selected)) != len(selected)
+        or set(selected) - ENGINES.keys()
+    ):
+        raise ValueError("Invalid comparison engines")
+    return selected
 
 
 def compare_prepared(
@@ -98,20 +114,21 @@ def compare_prepared(
     *,
     input_profile="existing_systems",
     engines=None,
+    bundles=None,
     parsing_seconds=0.0,
 ):
     if input_profile not in INPUT_PROFILES:
         raise ValueError("Unknown comparison input profile")
-    selected = tuple(ENGINES if engines is None else engines)
-    if (
-        not selected
-        or len(set(selected)) != len(selected)
-        or set(selected) - ENGINES.keys()
-    ):
-        raise ValueError("Invalid comparison engines")
+    selected = resolve_engines(engines)
+    bundles = {} if bundles is None else bundles
+    if not isinstance(bundles, dict) or set(bundles) - set(selected):
+        raise ValueError("Invalid comparison bundle mapping")
+    for engine, bundle_id in bundles.items():
+        validate_bundle_selection(engine, bundle_id)
     started = perf_counter()
     results = {
-        engine: run_engine(mail, signals, engine, input_profile) for engine in selected
+        engine: run_engine(mail, signals, engine, input_profile, bundles.get(engine))
+        for engine in selected
     }
     successful = [item for item in results.values() if item["status"] == "success"]
     return {
@@ -133,15 +150,19 @@ def compare_prepared(
     }
 
 
-def compare(raw, *, input_profile="existing_systems", engines=None):
-    return compare_input(lambda: read_eml(raw), input_profile, engines)
+def compare(raw, *, input_profile="existing_systems", engines=None, bundles=None):
+    return compare_input(lambda: read_eml(raw), input_profile, engines, bundles)
 
 
-def compare_text(subject, body, *, input_profile="existing_systems", engines=None):
-    return compare_input(lambda: read_text(subject, body), input_profile, engines)
+def compare_text(
+    subject, body, *, input_profile="existing_systems", engines=None, bundles=None
+):
+    return compare_input(
+        lambda: read_text(subject, body), input_profile, engines, bundles
+    )
 
 
-def compare_input(read, input_profile, engines):
+def compare_input(read, input_profile, engines, bundles):
     if input_profile not in INPUT_PROFILES:
         raise ValueError("Unknown comparison input profile")
     started = perf_counter()
@@ -152,5 +173,6 @@ def compare_input(read, input_profile, engines):
         signals,
         input_profile=input_profile,
         engines=engines,
+        bundles=bundles,
         parsing_seconds=perf_counter() - started,
     )

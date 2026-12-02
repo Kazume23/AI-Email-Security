@@ -4,6 +4,7 @@ import sys
 
 from ai_email_security.experiments import run_experiment
 from ai_email_security.comparison import INPUT_PROFILES
+from ai_email_security.analyzer import ENGINES
 
 
 def main():
@@ -15,6 +16,7 @@ def main():
         "--dataset-kind", choices=["demonstration", "independent"], required=True
     )
     parser.add_argument("--limit", type=int, default=10)
+    parser.add_argument("--engines", nargs="+", choices=tuple(ENGINES))
     parser.add_argument(
         "--input-profile", choices=INPUT_PROFILES, default="existing_systems"
     )
@@ -25,6 +27,7 @@ def main():
             args.dataset_kind,
             args.limit,
             input_profile=args.input_profile,
+            engines=args.engines,
         )
     )
 

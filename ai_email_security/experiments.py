@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import __version__
 from .analyzer import ENGINES
-from .comparison import INPUT_PROFILES, compare
+from .comparison import INPUT_PROFILES, compare, resolve_engines
 from .config import ROOT, SETTINGS, project_path
 from .eml_reader import InputError
 from .evaluation import binary_metrics, ratio
@@ -50,22 +50,28 @@ def engine_summary(rows, name):
     }
 
 
-def summarize(rows):
+def summarize(rows, engines=None):
+    engines = resolve_engines(engines)
     shared = [
         row
         for row in rows
-        if all(row["results"][name]["status"] == "success" for name in ENGINES)
+        if all(row["results"][name]["status"] == "success" for name in engines)
     ]
-    agreements = sum(
-        len({row["results"][name]["verdict"] for name in ENGINES}) == 1
-        for row in shared
+    agreements = (
+        sum(
+            len({row["results"][name]["verdict"] for name in engines}) == 1
+            for row in shared
+        )
+        if len(engines) > 1
+        else 0
     )
+    agreement_denominator = len(shared) if len(engines) > 1 else 0
     return {
         "count": len(rows),
-        "engines": {name: engine_summary(rows, name) for name in ENGINES},
+        "engines": {name: engine_summary(rows, name) for name in engines},
         "agreement_count": agreements,
-        "agreement_denominator": len(shared),
-        "agreement_rate": ratio(agreements, len(shared)),
+        "agreement_denominator": agreement_denominator,
+        "agreement_rate": ratio(agreements, agreement_denominator),
         "input_errors": sum(row.get("input_error") is not None for row in rows),
         "shared_successful": {
             "count": len(shared),
@@ -74,7 +80,7 @@ def summarize(rows):
                 str(label): sum(row["label"] == label for row in shared)
                 for label in (0, 1)
             },
-            "engines": {name: engine_summary(shared, name) for name in ENGINES},
+            "engines": {name: engine_summary(shared, name) for name in engines},
         },
     }
 
@@ -134,18 +140,35 @@ def technical_result(item, label):
     )
     report = item.get("report") or {}
     diagnostics = report.get("diagnostics") or error.get("diagnostics") or {}
+    setting_keys = (
+        SETTINGS["training"]
+        if item["engine"] == "keras"
+        else (
+            "max_depth",
+            "n_estimators",
+            "learning_rate",
+            "random_state",
+            "n_jobs",
+            "objective",
+            "tree_method",
+            "device",
+        )
+    )
     result.update(
         {
             "model_sha256": report.get("model_sha256", diagnostics.get("model_sha256")),
             "dataset_id": report.get("dataset_id"),
             "architecture": report.get("architecture", diagnostics.get("architecture")),
             "experiment_id": report.get("experiment_id"),
-            "model_settings": pick(
-                report.get("model_settings") or {}, SETTINGS["training"]
-            )
+            "vectorizer_sha256": report.get("vectorizer_sha256"),
+            "language_scope": report.get("language_scope"),
+            "research_profile": report.get("research_profile"),
+            "training_data_origin": report.get("training_data_origin"),
+            "model_settings": pick(report.get("model_settings") or {}, setting_keys)
             or None,
             "model_versions": pick(
-                report.get("model_versions") or {}, ("tensorflow", "keras")
+                report.get("model_versions") or {},
+                ("tensorflow", "keras", "xgboost", "scikit_learn"),
             )
             or None,
         }
@@ -166,6 +189,15 @@ def technical_result(item, label):
             "total_seconds",
         )
         if item["engine"] == "keras"
+        else (
+            "known_features",
+            "feature_count",
+            "load_seconds",
+            "preparation_seconds",
+            "inference_seconds",
+            "error_type",
+        )
+        if item["engine"] == "xgboost"
         else DIAGNOSTIC_FIELDS
     )
     result["diagnostics"] = pick(diagnostics, keys) or None
@@ -230,7 +262,8 @@ def library_versions():
     return versions
 
 
-def compare_case(case, base, input_profile):
+def compare_case(case, base, input_profile, engines=None):
+    engines = resolve_engines(engines)
     row = {key: case.get(key) for key in ("id", "label", "source", "category")}
     row.update(
         input_sha256=None, input_error=None, parsing_seconds=None, total_seconds=None
@@ -243,7 +276,7 @@ def compare_case(case, base, input_profile):
         if len(raw) > maximum:
             raise InputError("File exceeds the analysis limit")
         row["input_sha256"] = hashlib.sha256(raw).hexdigest()
-        report = compare(raw, input_profile=input_profile)
+        report = compare(raw, input_profile=input_profile, engines=engines)
         row.update(
             agreement=report["agreement"],
             parsing_seconds=report["parsing_seconds"],
@@ -266,7 +299,7 @@ def compare_case(case, base, input_profile):
                     "correct": None,
                     "error_code": "input_error",
                 }
-                for name in ENGINES
+                for name in engines
             },
         )
     return row
@@ -283,7 +316,7 @@ def consistent_snapshot(before, after):
 
 
 def run_experiment(
-    manifest, dataset_kind, limit=10, *, input_profile="existing_systems"
+    manifest, dataset_kind, limit=10, *, input_profile="existing_systems", engines=None
 ):
     if (
         dataset_kind not in ("demonstration", "independent")
@@ -292,6 +325,7 @@ def run_experiment(
         or input_profile not in INPUT_PROFILES
     ):
         raise ValueError("Choose dataset kind, input profile and a positive limit")
+    engines = resolve_engines(engines)
     manifest = Path(manifest).resolve()
     cases = read_manifest(manifest)
     selected = cases[:limit]
@@ -319,17 +353,24 @@ def run_experiment(
         "code": git_state(),
         "configuration": {
             key: SETTINGS[key]
-            for key in ("ollama", "keras", "diagnostics", "limits")
+            for key in (
+                "ollama",
+                "keras",
+                "xgboost",
+                "diagnostics",
+                "limits",
+                "language",
+            )
             if key in SETTINGS
         },
         "libraries": library_versions(),
         "ollama_start": ollama_snapshot(),
-        "engine_order": list(ENGINES),
+        "engine_order": list(engines),
         "input_profiles": {
             name: "subject_body"
             if input_profile == "subject_body"
-            else adapter["input"]
-            for name, adapter in ENGINES.items()
+            else ENGINES[name]["input"]
+            for name in engines
         },
         "status": "running",
         "comparison_scope": "shared_subject_body"
@@ -361,7 +402,7 @@ def run_experiment(
             writer = csv.DictWriter(table, fieldnames=fields)
             writer.writeheader()
             for case in selected:
-                row = compare_case(case, manifest.parent, input_profile)
+                row = compare_case(case, manifest.parent, input_profile, engines)
                 stream.write(
                     json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
                 )
@@ -381,7 +422,7 @@ def run_experiment(
             metadata["status"] = "interrupted"
         (folder / "summary.json").write_text(
             json.dumps(
-                {"dataset_kind": dataset_kind, **summarize(rows)},
+                {"dataset_kind": dataset_kind, **summarize(rows, engines)},
                 indent=2,
                 allow_nan=False,
             ),

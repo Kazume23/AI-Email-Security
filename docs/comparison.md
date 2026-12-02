@@ -17,6 +17,10 @@ zmiany pętli porównującej ani kolumn widoku. Dodatkowa diagnostyka Keras pozo
 funkcją specyficzną dla tego silnika.
 
 Wykonanie jest sekwencyjne: Keras, potem Qwen. Błąd jednego nie usuwa drugiego.
+Domyślne `compare(raw)` zachowuje tę parę dla zgodności z poprzednimi raportami.
+Jawne `engines=["keras", "xgboost", "qwen"]` w API lub `--engines keras xgboost qwen`
+w narzędziu `compare_models.py` uruchamia trzy modele kolejno. `bundles` w API
+pozwala wskazać konkretne artefakty klasyfikatorów bez modyfikowania aktywnych wskaźników.
 EngineUnavailable dziedziczy po AnalysisError. Niedostępność oznacza brak
 usługi/modelu albo niemożność załadowania modelu; timeout i błędna odpowiedź
 mają status error. Błąd parsowania poprzedza uruchomienie obu silników.

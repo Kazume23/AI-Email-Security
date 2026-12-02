@@ -1,12 +1,11 @@
-import hashlib
 import json
 import math
 import numpy as np
 from time import perf_counter
 from functools import lru_cache
-from pathlib import Path
 from .config import SETTINGS, project_path
-from .evaluation import classify_score
+from .artifacts import artifact_fingerprint, bundle_directory, sha256_file
+from .evaluation import text_classifier_analysis
 from .ollama_client import AnalysisError, EngineUnavailable
 from .text_features import PREPROCESSING_VERSION, mail_text
 
@@ -23,26 +22,11 @@ def load_bundle(bundle_id=None, *, expected_hash=None):
     try:
         identifier = selected_bundle() if bundle_id is None else bundle_id
         folder = project_path("models").resolve()
-        if (
-            not isinstance(identifier, str)
-            or not identifier
-            or Path(identifier).name != identifier
-        ):
-            raise ValueError("Invalid model bundle path")
-        bundle = (folder / identifier).resolve()
-        if bundle.parent != folder:
-            raise ValueError("Invalid model bundle path")
-        paths = (bundle / "metadata.json", bundle / "model.keras")
-        if any(path.resolve().parent != bundle for path in paths):
-            raise ValueError("Model files must belong to their bundle")
-        stats = [path.stat() for path in paths]
-        fingerprint = tuple(
-            (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) for stat in stats
-        )
+        bundle = bundle_directory(folder, identifier)
+        fingerprint = artifact_fingerprint(bundle, ("metadata.json", "model.keras"))
         if expected_hash is not None:
-            with paths[1].open("rb") as stream:
-                if hashlib.file_digest(stream, "sha256").hexdigest() != expected_hash:
-                    raise ValueError("Frozen model checksum mismatch")
+            if sha256_file(bundle / "model.keras") != expected_hash:
+                raise ValueError("Frozen model checksum mismatch")
         return _load_bundle(folder, identifier, fingerprint)
     except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         raise EngineUnavailable(
@@ -56,9 +40,7 @@ def _load_bundle(folder, identifier, fingerprint):
     import tensorflow as tf
     from .model_layers import MaskedConvPool, architecture_of
 
-    bundle = (folder / identifier).resolve()
-    if bundle.parent != folder:
-        raise ValueError("Invalid model bundle path")
+    bundle = bundle_directory(folder, identifier)
     metadata = json.loads((bundle / "metadata.json").read_text(encoding="utf-8"))
     if (
         metadata["model_id"] != identifier
@@ -69,12 +51,8 @@ def _load_bundle(folder, identifier, fingerprint):
     if not 0 <= thresholds["low"] < thresholds["high"] <= 1:
         raise ValueError("Invalid thresholds")
     model_path = bundle / "model.keras"
-    with model_path.open("rb") as stream:
-        if (
-            hashlib.file_digest(stream, "sha256").hexdigest()
-            != metadata["model_sha256"]
-        ):
-            raise ValueError("Model checksum mismatch")
+    if sha256_file(model_path) != metadata["model_sha256"]:
+        raise ValueError("Model checksum mismatch")
     model = tf.keras.models.load_model(
         model_path,
         compile=False,
@@ -98,9 +76,9 @@ def predict_scores(model, texts):
     return values
 
 
-def analyze_with_keras(mail):
+def analyze_with_keras(mail, bundle_id=None):
     started = perf_counter()
-    model, metadata = load_bundle()
+    model, metadata = load_bundle(bundle_id)
     loaded = perf_counter()
     from .keras_diagnostics import describe, options
     from .model_layers import architecture_of, text_vectorizer
@@ -134,19 +112,7 @@ def analyze_with_keras(mail):
         raise AnalysisError(
             "Model Keras nie ukończył analizy.", code="keras_inference"
         ) from exc
-    verdict, risk = classify_score(score, metadata["thresholds"])
-    recommendations = {
-        "safe": "Zachowaj ostrożność przy udostępnianiu danych i otwieraniu załączników.",
-        "suspicious": "Zweryfikuj prośbę przez znany, niezależny kanał kontaktu.",
-        "dangerous": "Wstrzymaj działanie i zweryfikuj wiadomość z nadawcą przez niezależny kanał.",
-    }
-    result = {
-        "verdict": verdict,
-        "risk": risk,
-        "evidence": [],
-        "explanation": "Klasyfikacja na podstawie tematu i treści. Model Keras nie wyznacza przyczyn dla pojedynczych fragmentów tekstu.",
-        "recommendation": recommendations[verdict],
-    }
+    result = text_classifier_analysis(score, metadata["thresholds"], "Keras")
     details = {
         "model": metadata["model_id"],
         "model_sha256": metadata["model_sha256"],
@@ -162,12 +128,13 @@ def analyze_with_keras(mail):
         "dataset_id": metadata["dataset_id"],
         "training_languages": metadata.get("training_languages", ["en"]),
         "training_data_origin": metadata.get("training_data_origin", "real"),
+        "research_profile": metadata.get("profile", "historical"),
     }
     if diagnostics is not None:
         diagnostics.update(
             score=score,
             thresholds=dict(metadata["thresholds"]),
-            verdict=verdict,
+            verdict=result["verdict"],
             load_seconds=loaded - started,
             preparation_seconds=prepared - loaded,
             inference_seconds=inferred - prepared,

@@ -48,6 +48,9 @@ MESSAGES = {
     "keras_model_unavailable": "Nie można wczytać wybranego modelu Keras. Sprawdź zapisane pliki i uruchom run_demo.py w UTF-8.",
     "keras_inference": "Model Keras nie ukończył analizy.",
     "keras_empty_input": "Wiadomość nie zawiera tokenów możliwych do analizy przez Keras.",
+    "xgboost_model_unavailable": "Brak zgodnego, wytrenowanego artefaktu XGBoost. Wybierz dostępny model po zatwierdzonym treningu.",
+    "xgboost_inference": "Model XGBoost nie ukończył analizy.",
+    "xgboost_empty_input": "Wiadomość nie zawiera znanych cech TF-IDF.",
 }
 DURATIONS = {
     "total_duration": "server_total_seconds",
