@@ -14,7 +14,7 @@ from .comparison import (
 from .eml_reader import read_eml, read_text
 from .ollama_client import MODEL, call_model
 from .progress import emit, step
-from .qwen_prompts import ROLE_PROMPTS, final_data
+from .qwen_prompts import ROLE_PROMPTS, final_data, social_data, technical_data
 from .rules import inspect_technical
 from .signals import signal_descriptions
 
@@ -80,7 +80,9 @@ class AnalysisSession:
             )
             return build_report(
                 self.mail,
-                self.signals if input_profile != "layered_subject_body" else [],
+                self.signals
+                if input_profile not in ("layered_subject_body", "agent_social")
+                else [],
                 "qwen",
                 analysis,
                 {
@@ -127,6 +129,28 @@ class AnalysisSession:
         with step(self.progress, "report"):
             return self.decision_report(
                 "layered-v1", results, final, excluded, include_technical, started
+            )
+
+    def multiagent(self):
+        started = perf_counter()
+        results = {
+            "social": self.qwen_role(
+                "social", lambda: social_data(self.mail), "agent_social"
+            ),
+            "technical": self.qwen_role(
+                "technical",
+                lambda: technical_data(self.mail, self.technical),
+                "agent_technical",
+            ),
+        }
+        final = self.qwen_role(
+            "verifier",
+            lambda: final_data(self.mail, self.technical, results, ()),
+            "agent_verifier",
+        )
+        with step(self.progress, "report"):
+            return self.decision_report(
+                "multiagent-v1", results, final, (), True, started
             )
 
     def decision_report(
@@ -259,3 +283,13 @@ def analyze_pipeline_text(
     return prepare_text(
         subject, body, reputation=reputation, progress=progress
     ).layered(bundles=bundles)
+
+
+def analyze_multiagent(raw, *, reputation=False, progress=None):
+    return prepare_eml(raw, reputation=reputation, progress=progress).multiagent()
+
+
+def analyze_multiagent_text(subject, body, *, reputation=False, progress=None):
+    return prepare_text(
+        subject, body, reputation=reputation, progress=progress
+    ).multiagent()

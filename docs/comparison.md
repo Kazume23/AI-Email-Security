@@ -45,6 +45,21 @@ i `limitations` oddzielają ograniczenia techniczne od oceny ryzyka. Przy badani
 z ponownym użyciem wyników `component_seconds` sumuje zmierzone czasy składowych
 danej konfiguracji; nie jest drugim pomiarem jej czasu ściennego.
 
+## Wariant wieloagentowy (badawczy)
+
+`pipeline.analyze_multiagent(raw)` lub `analyze_multiagent_text(subject, body)` wykonuje
+dokładnie trzy kolejne próby przy użyciu tego samego lokalnego Qwen: rola socjotechniczna
+(temat, treść, dostępne fragmenty załączników), rola techniczna (nagłówki, struktura linków,
+metadane, obserwacje techniczne, bez treści wiadomości) i weryfikator. Ten ostatni otrzymuje
+pełną dostępną reprezentację oraz ograniczone wyniki obu specjalistów. Wywoływany jest
+także przy błędzie wcześniejszej roli i ma obowiązek uwzględnić braki; jeśli sam zawiedzie,
+raport nie ma końcowego werdyktu. Wyniki są w `multiagent-v1`, z osobnymi rolami i czasami.
+
+Nie ma narzędzi wykonawczych, dowolnych pętli ani automatycznego uruchamiania innych usług.
+Wszystkie role są z góry zdefiniowane, korzystają z jednego klienta i walidacji. Jest to
+wariant eksperymentalny wymagający porównania jakości i kosztu z innymi konfiguracjami,
+nie domyślna ścieżka analizy.
+
 Qwen zachowuje dotychczasowe pola i dodatkowo zwraca wieloetykietowe `categories`
 ze stałego słownika zagrożeń oraz listę `limitations`. Bieżące odpowiedzi muszą
 spełniać rozszerzony schemat; stary format pozostaje czytelny dla istniejących

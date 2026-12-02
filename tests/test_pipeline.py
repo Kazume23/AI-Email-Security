@@ -6,12 +6,18 @@ from ai_email_security.batch import analyze_batch
 from ai_email_security.eml_reader import InputError, read_eml
 from ai_email_security.ollama_client import AnalysisError, EngineUnavailable
 from ai_email_security.pipeline import (
+    analyze_multiagent,
     analyze_pipeline,
     analyze_pipeline_text,
     prepare_eml,
     prepare_text,
 )
-from ai_email_security.qwen_prompts import FINAL, INDEPENDENT, compact_result
+from ai_email_security.qwen_prompts import (
+    FINAL,
+    INDEPENDENT,
+    ROLE_PROMPTS,
+    compact_result,
+)
 from ai_email_security.rules import inspect_technical
 from tests.test_demo import VALID
 
@@ -347,3 +353,57 @@ class FinalDecisionTests(unittest.TestCase):
         batch = analyze_batch([b"a", b"b"], analyze_one=Mock(side_effect=reports))
         self.assertEqual(batch["statuses"], {"limited": 1, "incomplete": 1})
         self.assertEqual([item["report"] for item in batch["results"]], reports)
+
+
+class MultiagentTests(unittest.TestCase):
+    @patch("ai_email_security.pipeline.call_model")
+    @patch("ai_email_security.analyzer.analyze_with_model")
+    @patch("ai_email_security.keras_client.analyze_with_keras")
+    @patch("ai_email_security.xgboost_client.analyze_with_xgboost")
+    def test_exactly_three_distinct_roles_with_separated_inputs(
+        self, xgboost, keras, independent, model
+    ):
+        requests = []
+
+        def finish(data, *, system, role, diagnostics):
+            requests.append((role, system, data))
+            diagnostics["response_model"] = "qwen3:4b"
+            return VALID
+
+        model.side_effect = finish
+        raw = b"Subject: Meeting\nFrom: a@example.invalid\nReply-To: b@example.invalid\n\nOur ordinary meeting is on Friday."
+        events = []
+        with patch("ai_email_security.pipeline.read_eml", wraps=read_eml) as parser:
+            report = analyze_multiagent(raw, progress=events.append)
+        parser.assert_called_once()
+        self.assertEqual(
+            [item[0] for item in requests], ["social", "technical", "verifier"]
+        )
+        self.assertEqual(len({item[1] for item in requests}), 3)
+        for role, system, _ in requests:
+            self.assertEqual(system, ROLE_PROMPTS[role])
+        social, technical, verifier = (item[2] for item in requests)
+        self.assertIn("ordinary meeting", social["email"]["text"])
+        self.assertNotIn("technical", social)
+        self.assertNotIn("text", technical["email"])
+        self.assertIn("technical", technical)
+        self.assertIn("ordinary meeting", verifier["email"]["text"])
+        self.assertEqual(list(verifier["previous_results"]), ["social", "technical"])
+        self.assertEqual(verifier["previous_results"]["social"]["role"], "social")
+        self.assertEqual(report["schema_version"], "multiagent-v1")
+        self.assertEqual(report["status"], "completed")
+        self.assertEqual(report["final"]["role"], "verifier")
+        self.assertEqual(report["final"]["input_profile"], "agent_verifier")
+        self.assertIsNone(report["final"]["score"])
+        self.assertEqual(report["results"]["social"]["report"]["rule_signals"], [])
+        self.assertEqual(
+            [
+                event["stage"]
+                for event in events
+                if event["stage"].startswith("qwen_") and event["status"] == "running"
+            ],
+            ["qwen_social", "qwen_technical", "qwen_verifier"],
+        )
+        keras.assert_not_called()
+        xgboost.assert_not_called()
+        independent.assert_not_called()
