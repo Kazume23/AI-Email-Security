@@ -2,13 +2,27 @@ import json
 import unittest
 from unittest.mock import patch
 
-from ai_email_security.comparison import compare
+from ai_email_security.comparison import compare, compare_prepared
 from ai_email_security.eml_reader import read_eml, InputError
 from ai_email_security.ollama_client import EngineUnavailable, AnalysisError
 from tests.test_demo import VALID
 
 
 class ComparisonTests(unittest.TestCase):
+    @patch("ai_email_security.comparison.read_eml")
+    @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
+    def test_prepared_comparison_can_run_selected_engine(self, qwen, parser):
+        mail = {"headers": {"Subject": "Topic"}, "text": "Hello"}
+        report = compare_prepared(mail, [], engines=["qwen"], parsing_seconds=0.5)
+        parser.assert_not_called()
+        qwen.assert_called_once()
+        self.assertEqual(list(report["results"]), ["qwen"])
+        self.assertIsNone(report["agreement"])
+        self.assertGreaterEqual(report["total_seconds"], 0.5)
+        for engines in ([], ["qwen", "qwen"], ["unknown"]):
+            with self.assertRaises(ValueError):
+                compare_prepared(mail, [], engines=engines)
+
     @patch(
         "ai_email_security.keras_client.analyze_with_keras",
         return_value=(VALID, {"model": "fake"}),
