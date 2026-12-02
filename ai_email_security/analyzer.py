@@ -166,6 +166,13 @@ def _analyze(mail, signals, engine, language, bundle_id, technical, progress):
         result, details = adapter["run"](mail, signals, technical=technical)
     else:
         result, details = adapter["run"](mail, signals, **options)
+    return build_report(mail, signals, engine, result, details, language=language)
+
+
+def build_report(mail, signals, engine, result, details, *, language=None):
+    adapter = ENGINES[engine]
+    details = dict(details)
+    language = mail.get("language") if language is None else language
     limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Załączniki analizowano tylko statycznie w ustalonym zakresie; nie uruchamiano plików, nie skanowano malware ani nie odwiedzano stron."
     if mail.get("input_kind") == "pasted":
         limitations += (

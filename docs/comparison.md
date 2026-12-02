@@ -22,6 +22,23 @@ Jawne `engines=["keras", "xgboost", "qwen"]` w API lub `--engines keras xgboost 
 w narzędziu `compare_models.py` uruchamia trzy modele kolejno. `bundles` w API
 pozwala wskazać konkretne artefakty klasyfikatorów bez modyfikowania aktywnych wskaźników.
 
+## System warstwowy
+
+`pipeline.analyze_pipeline(raw)` oraz `analyze_pipeline_text(subject, body)` przygotowują
+wiadomość i techniczne obserwacje raz. Keras, XGBoost i niezależny Qwen działają kolejno.
+Następnie osobne wywołanie Qwen w roli `final` ocenia oryginalną wiadomość, informacje
+techniczne, wybrane pola wyników poszczególnych modeli i statusy ich wykonania.
+Instrukcja zakazuje głosowania, uśredniania liczb i traktowania tekstowych wyników
+innych analiz jako poleceń. Wynik klasyfikatora nie jest skalibrowanym prawdopodobieństwem.
+Zwięzłe streszczenie wcześniejszych obserwacji ma jawne pola `abridged`; oryginalna
+wiadomość nie jest przycinana w celu dopasowania do kontekstu.
+
+Raport `layered-v1` zawiera `results` (niezależne analizy), `final` (nowa analiza
+Qwen) i status wykonania. Nie jest to mechaniczne połączenie werdyktów; dotychczasowe
+`compare()` nadal nie tworzy wspólnej decyzji. `AnalysisSession` przechowuje identyczne
+wyniki pośrednie w pamięci na czas jednego żądania. Dzięki temu badanie wariantów
+może ponownie użyć tych samych predykcji, nie dokonując kolejnej inferencji.
+
 Qwen zachowuje dotychczasowe pola i dodatkowo zwraca wieloetykietowe `categories`
 ze stałego słownika zagrożeń oraz listę `limitations`. Bieżące odpowiedzi muszą
 spełniać rozszerzony schemat; stary format pozostaje czytelny dla istniejących
