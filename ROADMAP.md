@@ -7,8 +7,9 @@ progi z walidacji, raport z testu. Model i dane są przechowywane lokalnie poza 
 
 ## 0.3.0 — porównanie modeli
 
-Analiza zestawów, Qwen i Keras na wspólnym tekście, osobny eksperyment z metadanymi,
-czas analizy, CSV/JSON, rejestr konfiguracji i błędów.
+Przygotowana infrastruktura A/B/C, porównanie Qwen/Keras, diagnostyka i eksporty.
+Do zamknięcia badania potrzebny jest zaakceptowany nowy anglojęzyczny korpus
+oraz wyniki sześciu właściwych treningów i zamrożonej ewaluacji. Bez tagu wydania.
 
 ## 0.4.0 — języki i generatywna AI
 

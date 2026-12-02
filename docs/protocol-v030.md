@@ -18,6 +18,11 @@ ze swoimi zapisanymi progami. Progi B/C dobieramy wyłącznie na walidacji.
 Remis preferuje B. Artefakt wybieramy według FPR, następnie recall.
 Niepowodzenie kandydatów oznacza pozostawienie A.
 
+Pozostawienie A dotyczy wyboru badawczego zapisanego w selection.json. Aktualna
+aplikacja pozostaje przy modelu wskazanym przez użytkownika, niezależnie od wyniku.
+Jeśli recall A na nowej walidacji jest niski, samo spełnienie warunku nie dowodzi
+wystarczającej ochrony w praktyce.
+
 Nowa walidacja i wspólny test muszą być wolne od dokładnych i bliskich
 duplikatów całego starego korpusu. Grupy szablonów nie mogą przecinać podziałów.
 Niezależny test wymaga obu klas z niewidzianych źródeł lub kampanii.
@@ -45,6 +50,10 @@ Raporty: precision, recall, FPR, F1, liczby pomyłek, pokrycie, odrzucenia,
 przycięcia i czas. FPR/recall z przedziałami Wilsona 95%. Podział według źródła
 i kategorii. Końcowy test dopiero po zamrożeniu wyboru, bez ponownego strojenia.
 Znane osiem scenariuszy to diagnostyka rozwojowa.
+Raport zawiera także wyniki dla jednego przedstawiciela każdej grupy,
+wybranego przed oceną na podstawie najmniejszego hasha tekstu. Przedziały
+Wilson dla poszczególnych wiadomości mają charakter opisowy, gdy obserwacje
+są zależne; analiza przedstawicieli pomaga ograniczyć ten problem.
 
 Maskowanie Conv1D wyklucza wszystkie okna dotykające paddingu. Brak poprawnego
 okna daje wektor zerowy. Testy obejmują zmianę długości paddingu i zapis modelu.

@@ -87,6 +87,7 @@ Pobrano wyłącznie statyczne tabele; nie uruchamiano generatora.
 Wszystkie 2000 tekstów jest różnych, lecz 1900 wygenerowano z 52 wskazanych
 szablonów (26 na klasę). Heurystyka podobieństwa daje 1847 grup bez użycia
 metadanych, co pokazuje, dlaczego samo usunięcie powtórzeń nie wystarcza.
+Po połączeniu grup podobieństwa z zadeklarowanymi szablonami pozostaje 99 grup.
 Odrzucenie jako podstawa eksperymentu: za mało rzeczywistych przykładów,
 niejednorodna modalność e-mail/SMS i zależności szablonów. Zbiór mógłby być
 osobnym testem syntetycznym w przyszłej iteracji, nie niezależnym testem

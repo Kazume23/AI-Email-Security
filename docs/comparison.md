@@ -26,9 +26,11 @@ To porównanie systemów z różnymi wejściami: Keras analizuje temat i treść
 Qwen dodatkowo metadane i reguły. Nie jest to izolowany eksperyment architektur
 na jednakowym wejściu. Score Keras nie jest skalibrowanym prawdopodobieństwem;
 Qwen ma score=null. Brak danych o przycięciu oznacza null, nie brak przycięcia.
-Identyfikator Keras pochodzi z załadowanego cache. Zmiana current.json nie
-przełącza modelu w działającym procesie. Qwen identyfikujemy nazwą z konfiguracji;
-podmiana artefaktu Ollamy pod tą samą nazwą ogranicza odtwarzalność badania.
+Identyfikator Keras pochodzi z faktycznie załadowanego cache. Wskazanie
+current.json jest sprawdzane przed analizą, a pamięć podręczna zależy od
+identyfikatora artefaktu. Zmiana config.toml wymaga ponownego uruchomienia aplikacji.
+Qwen identyfikujemy nazwą z odpowiedzi, jeżeli jest dostępna; przy eksperymencie
+zapisujemy wersję Ollamy i obserwowany digest na początku i końcu.
 
 ## Eksperyment w PyCharm
 
@@ -44,18 +46,30 @@ to 10 przypadków; większy limit trzeba podać jawnie. Nie należy podawać ko�
 testu do dobierania progów ani wyboru modeli. Rodzaj independent jest deklaracją
 operatora, a nie automatycznym potwierdzeniem niezależności danych.
 
+Opcjonalny parametr `--input-profile subject_body` udostępnia przyszły
+kontrolowany eksperyment: oba modele dostają temat i treść, bez nagłówków
+technicznych i sygnałów reguł. Różne tokenizery i instrukcja systemowa nadal
+pozostają częścią metod. Domyślny profil istniejących systemów nie zmienił się.
+
 Manifest zawiera po jednym obiekcie JSON na linię: id (unikalny tekst), path
 (ścieżka EML względem manifestu lub absolutna), label (0 legalny, 1 atak), opcjonalnie
 source i category. Te identyfikatory są zapisywane, więc nie umieszczaj w nich
 adresów ani prywatnej treści. Walidacja manifestu następuje przed analizami.
 
 reports/experiments/<czas-id>/ zawiera run.json, cases.jsonl, cases.csv i summary.json.
-Każdy przypadek jest zapisywany od razu. Przerwany przebieg pozostaje ze statusem
-running; częściowe rekordy można odczytać. Kolejny przebieg tworzy nowy katalog.
+Każdy przypadek jest zapisywany od razu. Przy obsłużonym przerwaniu zapisujemy
+częściowe podsumowanie i status interrupted; przy twardym zatrzymaniu może
+pozostać running. Kolejny przebieg tworzy nowy katalog.
 JSONL jest pełnym eksportem technicznym, CSV skróconą tabelą wyników.
-run.json zapisuje konfigurację, wersję kodu, stan zmian, sumę różnic, hash manifestu,
-zakres i kolejność silników. Rekordy zawierają hashe wejść, dostępne identyfikatory
-modeli i progi, bez tekstu, ścieżek EML i pełnych komunikatów wyjątków.
+run.json zapisuje konfigurację, wersje bibliotek i kodu, stan zmian, sumę różnic,
+hash manifestu, kolejność i profile silników, a także metadane lokalnej Ollamy.
+Podane niezależne dane nie mają automatycznie potwierdzonego braku nakładania się
+z treningiem Keras; o danych pretrainingowych Qwen brak takiej wiedzy.
+Rekordy zawierają hashe wejść, rzeczywiste identyfikatory modeli i progi,
+hash instrukcji systemowej, czasy i liczby tokenów, bez tekstu, ścieżek EML,
+surowej odpowiedzi LLM i pełnych komunikatów wyjątków.
+Zgodny digest i wersja przed i po to obserwacja stabilności, nie dowód braku
+zmian pomiędzy zapytaniami.
 
 ## Metryki
 
@@ -65,6 +79,21 @@ jest odnotowany jako input_error i nie oznacza poprawnej ani błędnej predykcji
 Brak mianownika daje null. Zgodność dotyczy dokładnego werdyktu, wyłącznie gdy
 oba modele zakończyły analizę. Nie jest miarą poprawności.
 
+Pole shared_successful przedstawia osobną tabelę metryk na tych samych
+wiadomościach, dla których wszystkie silniki zakończyły analizę. Podaje
+liczebność obu klas oraz pokrycie wspólnego podzbioru. Metryki indywidualne
+nadal pokazują całość udanych analiz danego silnika. Pole engine_errors
+odróżnia błędy silnika od odrzucenia pliku (input_errors), a unavailable
+obejmuje niedostępność. Błąd nigdy nie jest poprawną ani błędną predykcją.
+
 Czasy silników obejmują pierwsze ładowanie i diagnostykę. Raport podaje pierwszy
 czas, średnią i medianę; parsowanie i czas całego żądania są zapisane osobno
 dla każdego przypadku. Nie są to porównania wydajności samej sieci neuronowej.
+
+Panel diagnostyki Qwen wyświetla dostępne czasy ładowania, przetwarzania
+wejścia i generowania oraz liczniki tokenów z API Ollamy. Jednostki serwera
+przeliczamy z nanosekund na sekundy. W przypadku timeoutu bez odpowiedzi
+brak pomiarów serwera jest zapisany jako null; obserwujemy czas klienta.
+Zachowujemy oddzielne kody braku usługi, braku modelu, komunikacji, timeoutu,
+niekompletnej odpowiedzi, JSON-u i walidacji. Adres jest ograniczony do lokalnego
+HTTP bez przekierowań. Zob. [dokumentację API](https://docs.ollama.com/api/chat).

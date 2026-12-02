@@ -6,10 +6,11 @@ Uruchom `run_demo.py` w PyCharm i wybierz **TensorFlow / Keras** z listy silnik�
 Na komputerze użytym do wdrożenia model jest już wytrenowany w katalogu `models`.
 Po zmianie modelu uruchom aplikację ponownie, aby wyczyścić pamięć podręczną.
 
-Odtworzenie na innym komputerze wymaga instalacji `requirements-ml.txt`, następnie
-uruchomienia w PyCharm kolejno `download_data.py`, `build_corpus.py`,
-`prepare_data.py`, `train_model.py`, `evaluate_model.py`, `evaluate_scenarios.py`.
-Każdy skrypt uruchamia się przez prawy przycisk → Run. Parametry są w `config.toml`.
+Odtworzenie środowiska na innym komputerze wymaga instalacji `requirements-ml.txt`
+oraz skopiowania kompletnego, zweryfikowanego modelu wraz z jego metadata.json.
+Nie należy utożsamiać ponownego treningu z odzyskaniem historycznego artefaktu A.
+Od v0.3.0 train_model.py wymaga jawnego wyboru zatwierdzonych danych i nie aktywuje
+nowego modelu. Aktualna procedura znajduje się w [keras-experiment.md](keras-experiment.md).
 Modele i dane są lokalne i ignorowane przez Git. Raporty trafiają do `reports`.
 Pobranie danych wymaga Internetu. Trening odbywa się domyślnie na CPU.
 
@@ -90,7 +91,7 @@ i próba manipulacji modelem. `invoice.exe` zawiera wyłącznie nieszkodliwy tek
 Przykłady nie stanowią zbioru do pomiaru jakości.
 
 W PyCharm można uruchomić testy unittest z katalogu `tests`. Odpowiednik w cmd:
-`venv\Scripts\python.exe -m unittest discover -s tests -v`.
+`venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v`.
 Testy automatyczne komunikacji używają atrap odpowiedzi i nie wymagają Ollamy.
 Rzeczywisty test demo: przeanalizuj wszystkie pięć przykładów, porównaj wynik
 z treścią, pobierz JSON i sprawdź zgodność. Zatrzymaj Ollamę i sprawdź komunikat
