@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from time import perf_counter
 from . import __version__
-from .eml_reader import read_eml
+from .eml_reader import read_eml, read_text
 from .rules import find_signals
 from .ollama_client import analyze_with_model, MODEL
 
@@ -9,7 +9,18 @@ from .ollama_client import analyze_with_model, MODEL
 def analyze(raw, engine="qwen"):
     if engine not in ENGINES:
         raise ValueError("Unknown analysis engine")
-    mail = read_eml(raw)
+    return analyze_message(read_eml(raw), engine)
+
+
+def analyze_text(subject, body, engine="qwen"):
+    if engine not in ENGINES:
+        raise ValueError("Unknown analysis engine")
+    return analyze_message(read_text(subject, body), engine)
+
+
+def analyze_message(mail, engine="qwen"):
+    if engine not in ENGINES:
+        raise ValueError("Unknown analysis engine")
     return analyze_prepared(mail, find_signals(mail), engine)
 
 
@@ -67,6 +78,11 @@ ENGINES = {
 
 def _analyze(mail, signals, engine):
     result, details = ENGINES[engine]["run"](mail, signals)
+    limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Nie skanowano zawartości załączników ani stron docelowych."
+    if mail.get("input_kind") == "pasted":
+        limitations += (
+            " Przy wklejonej treści nagłówki i metadane załączników są niedostępne."
+        )
     return {
         "version": __version__,
         "engine": engine,
@@ -74,5 +90,5 @@ def _analyze(mail, signals, engine):
         "analyzed_at": datetime.now(timezone.utc).isoformat(),
         "analysis": result,
         "rule_signals": signals,
-        "limitations": "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Nie skanowano zawartości załączników ani stron docelowych.",
+        "limitations": limitations,
     }

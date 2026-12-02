@@ -1,3 +1,4 @@
+import json
 import re
 from email import policy
 from email.parser import BytesParser
@@ -7,6 +8,16 @@ from .config import SETTINGS
 
 MAX_BYTES = SETTINGS["limits"]["file_bytes"]
 MAX_TEXT = SETTINGS["limits"]["text_chars"]
+HEADER_NAMES = (
+    "Subject",
+    "From",
+    "To",
+    "Reply-To",
+    "Date",
+    "Message-ID",
+    "Return-Path",
+    "Authentication-Results",
+)
 
 
 class InputError(ValueError):
@@ -33,6 +44,34 @@ class HTMLText(HTMLParser):
     def handle_data(self, data):
         if not self.hidden:
             self.text.append(data)
+
+
+def normalized_message(headers, body, links=(), attachments=(), *, input_kind):
+    body = body.strip()
+    result = {
+        "headers": {name: str(headers.get(name, "")) for name in HEADER_NAMES},
+        "text": body,
+        "links": sorted(set(links) | set(re.findall(r"https?://[^\s<>\"\']+", body))),
+        "attachments": list(attachments),
+        "input_kind": input_kind,
+    }
+    if len(json.dumps(result, ensure_ascii=False)) > MAX_TEXT:
+        raise InputError(
+            f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
+        )
+    return result
+
+
+def read_text(subject, body):
+    if not isinstance(subject, str) or not isinstance(body, str):
+        raise InputError("Temat i treść muszą być tekstem.")
+    if not subject.strip() and not body.strip():
+        raise InputError("Wklej temat lub treść wiadomości.")
+    if len(subject) + len(body) > MAX_TEXT:
+        raise InputError(
+            f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
+        )
+    return normalized_message({"Subject": subject}, body, input_kind="pasted")
 
 
 def read_eml(raw):
@@ -74,36 +113,12 @@ def read_eml(raw):
                 texts.append(body)
 
         visit(msg)
-        body = "\n".join(texts).strip()
-        links.extend(re.findall(r"https?://[^\s<>\"\']+", body))
-        result = {
-            "headers": {
-                k: str(msg.get(k, ""))
-                for k in (
-                    "Subject",
-                    "From",
-                    "To",
-                    "Reply-To",
-                    "Date",
-                    "Message-ID",
-                    "Return-Path",
-                    "Authentication-Results",
-                )
-            },
-            "text": body,
-            "links": sorted(set(links)),
-            "attachments": attachments,
-        }
-        import json
-
-        if len(json.dumps(result, ensure_ascii=False)) > MAX_TEXT:
-            raise InputError(
-                "Wiadomość przekracza limit demo: 16000 znaków danych do analizy."
-            )
-        return result
+        return normalized_message(
+            msg, "\n".join(texts), links, attachments, input_kind="eml"
+        )
     except InputError:
         raise
-    except (ValueError, LookupError, TypeError) as exc:
+    except (ValueError, LookupError, TypeError, RecursionError) as exc:
         raise InputError(
             "Nie można odczytać kodowania lub struktury wiadomości."
         ) from exc

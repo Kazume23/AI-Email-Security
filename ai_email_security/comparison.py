@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from . import __version__
 from .analyzer import ENGINES, analyze_prepared
-from .eml_reader import read_eml
+from .eml_reader import read_eml, read_text
 from .ollama_client import EngineUnavailable, error_details
 from .rules import find_signals
 
@@ -131,10 +131,18 @@ def compare_prepared(
 
 
 def compare(raw, *, input_profile="existing_systems", engines=None):
+    return compare_input(lambda: read_eml(raw), input_profile, engines)
+
+
+def compare_text(subject, body, *, input_profile="existing_systems", engines=None):
+    return compare_input(lambda: read_text(subject, body), input_profile, engines)
+
+
+def compare_input(read, input_profile, engines):
     if input_profile not in INPUT_PROFILES:
         raise ValueError("Unknown comparison input profile")
     started = perf_counter()
-    mail = read_eml(raw)
+    mail = read()
     signals = find_signals(mail)
     return compare_prepared(
         mail,
