@@ -10,6 +10,15 @@ temperature = 0
 [keras]
 bundle = "current"
 
+[xgboost]
+bundle = "current"
+
+[xgboost.features]
+max_features = 20000
+min_df = 1
+ngram_max = 2
+sublinear_tf = true
+
 [language]
 minimum_words = 4
 minimum_letters = 20
