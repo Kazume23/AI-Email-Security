@@ -52,3 +52,58 @@ wyłącznie przez połączenie nowego archiwum ataków z inną kolekcją legalny
 Warunki wznowienia treningu: potwierdzone znaczenie etykiet, pochodzenie i licencja,
 obie klasy w walidacji i teście, brak przecieku względem całego starego korpusu,
 raport liczebności niezależnych grup i zatwierdzony protokół doboru danych.
+
+## Aktualizacja — 2 grudnia 2026
+
+Sprawdzono sumy SHA-256 trzech pełnych historycznych CSV (nie tylko ograniczonego
+korpusu reviewed.csv), reviewed.csv oraz trzech oryginalnych podziałów A.
+Wszystkie są zgodne z zapisanymi metadanymi. Nowy audyt grupowy uwzględnił
+8101 historycznych grup i odrzucił dwie grupy ze sprzecznymi etykietami.
+Wydzielenie historycznego treningu do przyszłego eksperymentu pozostawiło
+5655 rekordów (4488 grup); nie zmieniono starych plików. Zenodo 13474746 ma
+100 unikalnych wiadomości i jedynie 20 grup (10 na klasę).
+
+Plik data/v030/independent.jsonl nie odpowiada opublikowanej sumie kandydata
+SunnyThakur25: oczekiwano fbc5158d5308c376012a427c7a11d9a2616c6f9b569364d0e5bb085c62b0ff16,
+otrzymano 3313e36b01dae47fa98b30818018393e9708eac24a6dd42462d53819fc83cbb2.
+Wcześniejszy skrypt używał tej samej nazwy na wejście i podział wynikowy.
+Plik pozostawiono; nie jest dopuszczony do treningu. Nowy audyt zapisuje
+wyniki w oddzielnym katalogu data/v030/prepared/<id>, nie nadpisuje źródeł.
+
+### Nowy kandydat z udokumentowanymi grupami
+
+[Zenodo 23954793, v3 z 4.11.2026](https://zenodo.org/records/23954793),
+Radoslav Miltchev, Dimitar Rangelov, Evgeni Genchev, CC BY 4.0.
+Pobrano 2 grudnia oba pliki CSV i zweryfikowano MD5 z rekordu wydawcy.
+Główny plik SHA-256: d09536161bc6d0e94c98f6c9bb24c0c2898ba94bf28eed8f89367297276eb320.
+Metadane SHA-256: f1c10cd1dce580c7877ca450a2069007c561781b8d408da07ccd756f07a16732.
+Pobrano wyłącznie statyczne tabele; nie uruchamiano generatora.
+
+| Pochodzenie według metadanych | Legalne | Phishing |
+| --- | ---: | ---: |
+| original_v1 (deklarowane rzeczywiste e-maile i SMS) | 77 | 23 |
+| generated_v3 | 923 | 977 |
+
+Wszystkie 2000 tekstów jest różnych, lecz 1900 wygenerowano z 52 wskazanych
+szablonów (26 na klasę). Heurystyka podobieństwa daje 1847 grup bez użycia
+metadanych, co pokazuje, dlaczego samo usunięcie powtórzeń nie wystarcza.
+Odrzucenie jako podstawa eksperymentu: za mało rzeczywistych przykładów,
+niejednorodna modalność e-mail/SMS i zależności szablonów. Zbiór mógłby być
+osobnym testem syntetycznym w przyszłej iteracji, nie niezależnym testem
+rzeczywistej poczty w v0.3.
+
+### Przegląd innych źródeł (bez pobierania niezakwalifikowanych plików)
+
+| Źródło i wydawca | Dane i licencja | Decyzja |
+| --- | --- | --- |
+| [Oryginalny Nazario](https://monkey.org/~jose/phishing/README.txt) | CC BY 4.0; ręcznie oznaczone z jednej skrzynki, późniejsze archiwa nieanonimizowane | Kandydat dodatniej klasy, brak odpowiadającej klasy legalnej i ryzyko nakładania się z A |
+| [Phishing Codebook, 2024](https://arxiv.org/abs/2408.08967) | 503 oznaczone przykłady phishingu z Nazario, 2015–2021; licencja artykułu CC BY nie zastępuje licencji pliku danych | Tylko jedna klasa i źródło związane z A |
+| [IWSPA-AP v2](https://www2.cs.uh.edu/~rmverma/book.html) | Dostęp naukowy wymaga legitymacji instytucjonalnej i NDA; nie uzyskano plików | Nie jest bezwarunkowo dostępny do wykorzystania |
+| [SpaPhish v5](https://doi.org/10.17632/hz2d6gz7pc.5) | CC BY 4.0, 664 legalne i 731 phishingowych, ręczna weryfikacja rzeczywistych wiadomości | Język hiszpański, poza zakresem angielskiego eksperymentu |
+| [SpearPhishMX v2](https://doi.org/10.17632/h4bxjk84jb.2) | CC BY 4.0, w opisanym badaniu 1114 legalnych, 1890 oznaczonych jako spear phishing; język hiszpański | Poza zakresem |
+| [E-PhishLLM, publikacja autorów](https://arxiv.org/abs/2509.01791) | 16616 wygenerowanych przykładów w trzech językach | Osobny kierunek badań AI, nie rzeczywista poczta |
+
+Ten przegląd dotyczy metadanych publikacji, więc nie przypisuje niepobranym
+plikom sum kontrolnych ani liczby niezależnych grup. Nie zidentyfikowano
+anglojęzycznego źródła obu klas spełniającego nowe minima oraz warunki
+pochodzenia i licencji. Nie uruchamiamy właściwego treningu B/C.

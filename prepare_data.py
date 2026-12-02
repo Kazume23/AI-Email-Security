@@ -6,6 +6,20 @@ from ai_email_security.config import SETTINGS, project_path
 from ai_email_security.text_features import prepare_text
 
 
+def text_digest(text):
+    return hashlib.sha256(text.casefold().encode("utf-8")).hexdigest()
+
+
+def grouped_folds(frame, n_splits, seed):
+    splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    folds = pd.Series(-1, index=frame.index, dtype=int)
+    for fold, (_, indices) in enumerate(
+        splitter.split(frame, frame["label"], frame["group"])
+    ):
+        folds.iloc[indices] = fold
+    return folds
+
+
 def prepare():
     folder = project_path("data")
     source = folder / "reviewed.csv"
@@ -20,11 +34,7 @@ def prepare():
     frame = frame[
         frame["text"].str.len().between(20, SETTINGS["limits"]["text_chars"])
     ].copy()
-    frame["digest"] = (
-        frame["text"]
-        .str.lower()
-        .map(lambda text: hashlib.sha256(text.encode()).hexdigest())
-    )
+    frame["digest"] = frame["text"].map(text_digest)
     conflicts = frame.groupby("digest")["label"].nunique()
     frame = frame[
         ~frame["digest"].isin(conflicts[conflicts > 1].index)
@@ -32,14 +42,7 @@ def prepare():
     frame["group"] = frame["group"].astype(str)
     if (frame["group"].str.len() == 0).any():
         raise ValueError("Every record requires a campaign/template group.")
-    splitter = StratifiedGroupKFold(
-        n_splits=20, shuffle=True, random_state=SETTINGS["training"]["seed"]
-    )
-    frame["fold"] = -1
-    for fold, (_, indexes) in enumerate(
-        splitter.split(frame, frame["label"], frame["group"])
-    ):
-        frame.iloc[indexes, frame.columns.get_loc("fold")] = fold
+    frame["fold"] = grouped_folds(frame, 20, SETTINGS["training"]["seed"])
     partitions = {
         "train": frame[frame["fold"] < 14],
         "validation": frame[frame["fold"].between(14, 16)],

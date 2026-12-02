@@ -1,6 +1,8 @@
 import json
 import re
 import pandas as pd
+import numpy as np
+from scipy.sparse import csr_matrix, vstack
 from scipy.sparse.csgraph import connected_components
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.neighbors import NearestNeighbors
@@ -9,8 +11,53 @@ from ai_email_security.text_features import prepare_text
 
 
 def normalized_template(text):
-    text = re.sub(r"https?://\S+|\S+@\S+", " entity ", text.lower())
+    text = re.sub(r"https?://\S+|\S+@\S+", " entity ", text.casefold())
     return re.sub(r"\d+|[^a-z\s]", " ", text)
+
+
+def template_groups(texts, campaigns=None, *, include_heuristic=False):
+    settings = SETTINGS["training"]
+    templates = texts.map(normalized_template).str.split().str.join(" ")
+    codes, unique = pd.factorize(templates, sort=False)
+    if not len(unique):
+        empty = np.array([], dtype=str)
+        return (empty, empty) if include_heuristic else empty
+    size = len(unique)
+    graph = csr_matrix((size, size))
+    if any(unique):
+        vectors = TfidfVectorizer(
+            max_features=settings["grouping_features"],
+            ngram_range=(1, 2),
+            token_pattern=r"(?u)\b\w+\b",
+        ).fit_transform(unique)
+        neighbors = NearestNeighbors(
+            metric="cosine", radius=1 - settings["grouping_similarity"], n_jobs=2
+        ).fit(vectors)
+        batch = SETTINGS["experiment"]["grouping_batch_size"]
+        graph = vstack(
+            [
+                neighbors.radius_neighbors_graph(
+                    vectors[start : start + batch], mode="connectivity"
+                )
+                for start in range(0, size, batch)
+            ],
+            format="csr",
+        )
+    heuristic = (
+        connected_components(graph, directed=False)[1][codes].astype(str)
+        if include_heuristic
+        else None
+    )
+    if campaigns is not None:
+        links = pd.DataFrame({"template": codes, "campaign": campaigns.to_numpy()})
+        links = links[links["campaign"].notna() & links["campaign"].ne("")]
+        first = links.groupby("campaign")["template"].transform("first")
+        graph = graph + csr_matrix(
+            (np.ones(len(links)), (links["template"], first)), shape=(size, size)
+        )
+    _, groups = connected_components(graph, directed=False)
+    consolidated = groups[codes].astype(str)
+    return (heuristic, consolidated) if include_heuristic else consolidated
 
 
 def build():
@@ -42,17 +89,7 @@ def build():
         .head(SETTINGS["training"]["max_per_class"])
         .reset_index(drop=True)
     )
-    templates = combined["text"].map(normalized_template)
-    vectors = TfidfVectorizer(
-        max_features=SETTINGS["training"]["grouping_features"], ngram_range=(1, 2)
-    ).fit_transform(templates)
-    neighbors = NearestNeighbors(
-        metric="cosine",
-        radius=1 - SETTINGS["training"]["grouping_similarity"],
-        n_jobs=2,
-    ).fit(vectors)
-    graph = neighbors.radius_neighbors_graph(vectors, mode="connectivity")
-    _, groups = connected_components(graph, directed=False)
+    groups = template_groups(combined["text"])
     combined["group"] = groups.astype(str)
     combined[["subject", "body", "label", "group", "source"]].to_csv(
         folder / "reviewed.csv", index=False

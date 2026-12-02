@@ -52,6 +52,7 @@ sequence_lengths = [512, 1024, 2048]
 length_coverage = 0.95
 min_train_groups_per_class = 200
 min_evaluation_groups_per_class = 100
+grouping_batch_size = 512
 
 [dataset]
 record = "https://zenodo.org/records/8339691"
