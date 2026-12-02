@@ -6,6 +6,7 @@ from . import __version__
 from .analyzer import ENGINES, analyze_prepared, validate_bundle_selection
 from .eml_reader import read_eml, read_text
 from .ollama_client import EngineUnavailable, error_details
+from .progress import emit, step
 from .rules import inspect_technical
 from .signals import signal_descriptions
 
@@ -92,6 +93,7 @@ def run_engine(
     input_profile="existing_systems",
     bundle_id=None,
     technical=None,
+    progress=None,
 ):
     adapter = ENGINES[engine]
 
@@ -104,10 +106,14 @@ def run_engine(
             language=mail.get("language"),
             bundle_id=bundle_id,
             technical=None if input_profile == "subject_body" else technical,
+            progress=progress,
         )
 
     profile = "subject_body" if input_profile == "subject_body" else adapter["input"]
-    return capture_result(engine, bundle_id or adapter["model"], profile, run)
+    emit(progress, engine, "running")
+    result = capture_result(engine, bundle_id or adapter["model"], profile, run)
+    emit(progress, engine, result["status"], result["seconds"])
+    return result
 
 
 def resolve_engines(engines=None):
@@ -130,6 +136,7 @@ def compare_prepared(
     bundles=None,
     technical=None,
     parsing_seconds=0.0,
+    progress=None,
 ):
     if input_profile not in INPUT_PROFILES:
         raise ValueError("Unknown comparison input profile")
@@ -142,7 +149,13 @@ def compare_prepared(
     started = perf_counter()
     results = {
         engine: run_engine(
-            mail, signals, engine, input_profile, bundles.get(engine), technical
+            mail,
+            signals,
+            engine,
+            input_profile,
+            bundles.get(engine),
+            technical,
+            progress=progress,
         )
         for engine in selected
     }
@@ -174,9 +187,15 @@ def compare(
     engines=None,
     bundles=None,
     reputation=False,
+    progress=None,
 ):
     return compare_input(
-        lambda: read_eml(raw), input_profile, engines, bundles, reputation
+        lambda: read_eml(raw, progress=progress),
+        input_profile,
+        engines,
+        bundles,
+        reputation,
+        progress,
     )
 
 
@@ -188,18 +207,27 @@ def compare_text(
     engines=None,
     bundles=None,
     reputation=False,
+    progress=None,
 ):
     return compare_input(
-        lambda: read_text(subject, body), input_profile, engines, bundles, reputation
+        lambda: read_text(subject, body, progress=progress),
+        input_profile,
+        engines,
+        bundles,
+        reputation,
+        progress,
     )
 
 
-def compare_input(read, input_profile, engines, bundles, reputation=False):
+def compare_input(
+    read, input_profile, engines, bundles, reputation=False, progress=None
+):
     if input_profile not in INPUT_PROFILES:
         raise ValueError("Unknown comparison input profile")
     started = perf_counter()
-    mail = read()
-    technical = inspect_technical(mail, reputation=reputation)
+    with step(progress, "read_email"):
+        mail = read()
+    technical = inspect_technical(mail, reputation=reputation, progress=progress)
     signals = signal_descriptions(technical)
     return compare_prepared(
         mail,
@@ -209,4 +237,5 @@ def compare_input(read, input_profile, engines, bundles, reputation=False):
         bundles=bundles,
         technical=technical,
         parsing_seconds=perf_counter() - started,
+        progress=progress,
     )

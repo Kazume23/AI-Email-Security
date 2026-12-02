@@ -76,10 +76,18 @@ def predict_scores(model, texts):
     return values
 
 
-def analyze_with_keras(mail, bundle_id=None):
+def analyze_with_keras(mail, bundle_id=None, *, progress=None):
+    from .progress import step
+
     started = perf_counter()
-    model, metadata = load_bundle(bundle_id)
+    with step(progress, "keras_load"):
+        model, metadata = load_bundle(bundle_id)
     loaded = perf_counter()
+    with step(progress, "keras_classify"):
+        return classify_loaded(mail, model, metadata, started, loaded)
+
+
+def classify_loaded(mail, model, metadata, started, loaded):
     from .keras_diagnostics import describe, options
     from .model_layers import architecture_of, text_vectorizer
 

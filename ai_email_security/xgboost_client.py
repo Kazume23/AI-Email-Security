@@ -39,10 +39,18 @@ def load_bundle(bundle_id=None):
         ) from exc
 
 
-def analyze_with_xgboost(mail, bundle_id=None):
+def analyze_with_xgboost(mail, bundle_id=None, *, progress=None):
+    from .progress import step
+
     started = perf_counter()
-    model, vectorizer, metadata = load_bundle(bundle_id)
+    with step(progress, "xgboost_load"):
+        model, vectorizer, metadata = load_bundle(bundle_id)
     loaded = perf_counter()
+    with step(progress, "xgboost_classify"):
+        return classify_loaded(mail, model, vectorizer, metadata, started, loaded)
+
+
+def classify_loaded(mail, model, vectorizer, metadata, started, loaded):
     try:
         features = vectorizer.transform([mail_text(mail)])
         prepared = perf_counter()

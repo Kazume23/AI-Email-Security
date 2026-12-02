@@ -5,15 +5,28 @@ from .eml_reader import read_eml, read_text
 from .rules import inspect_technical
 from .signals import signal_descriptions
 from .ollama_client import analyze_with_model, MODEL
+from .progress import step
 
 
-def analyze(raw, engine="qwen", *, bundle_id=None, reputation=False):
-    return analyze_input(lambda: read_eml(raw), engine, bundle_id, reputation)
-
-
-def analyze_text(subject, body, engine="qwen", *, bundle_id=None, reputation=False):
+def analyze(raw, engine="qwen", *, bundle_id=None, reputation=False, progress=None):
     return analyze_input(
-        lambda: read_text(subject, body), engine, bundle_id, reputation
+        lambda: read_eml(raw, progress=progress),
+        engine,
+        bundle_id,
+        reputation,
+        progress,
+    )
+
+
+def analyze_text(
+    subject, body, engine="qwen", *, bundle_id=None, reputation=False, progress=None
+):
+    return analyze_input(
+        lambda: read_text(subject, body, progress=progress),
+        engine,
+        bundle_id,
+        reputation,
+        progress,
     )
 
 
@@ -21,25 +34,36 @@ def analyze_message(mail, engine="qwen", *, bundle_id=None, reputation=False):
     return analyze_input(lambda: mail, engine, bundle_id, reputation)
 
 
-def analyze_input(read, engine, bundle_id, reputation=False):
+def analyze_input(read, engine, bundle_id, reputation=False, progress=None):
     if engine not in ENGINES:
         raise ValueError("Unknown analysis engine")
     validate_bundle_selection(engine, bundle_id)
-    mail = read()
-    technical = inspect_technical(mail, reputation=reputation)
-    report = analyze_prepared(
-        mail,
-        signal_descriptions(technical),
-        engine,
-        bundle_id=bundle_id,
-        technical=technical,
-    )
-    report["technical"] = technical
+    with step(progress, "read_email"):
+        mail = read()
+    technical = inspect_technical(mail, reputation=reputation, progress=progress)
+    with step(progress, engine):
+        report = analyze_prepared(
+            mail,
+            signal_descriptions(technical),
+            engine,
+            bundle_id=bundle_id,
+            technical=technical,
+            progress=progress,
+        )
+    with step(progress, "report"):
+        report["technical"] = technical
     return report
 
 
 def analyze_prepared(
-    mail, signals, engine, *, language=None, bundle_id=None, technical=None
+    mail,
+    signals,
+    engine,
+    *,
+    language=None,
+    bundle_id=None,
+    technical=None,
+    progress=None,
 ):
     language = mail.get("language") if language is None else language
     if engine == "keras":
@@ -55,7 +79,9 @@ def analyze_prepared(
             started = perf_counter()
             record = new_record()
             try:
-                report = _analyze(mail, signals, engine, language, bundle_id, technical)
+                report = _analyze(
+                    mail, signals, engine, language, bundle_id, technical, progress
+                )
             except Exception as exc:
                 error_record(record, exc, started)
                 raise
@@ -69,7 +95,7 @@ def analyze_prepared(
             report["diagnostics"] = diagnostics
             write_log(diagnostics)
             return report
-    return _analyze(mail, signals, engine, language, bundle_id, technical)
+    return _analyze(mail, signals, engine, language, bundle_id, technical, progress)
 
 
 def qwen_adapter(mail, signals, *, technical=None):
@@ -84,24 +110,20 @@ def qwen_adapter(mail, signals, *, technical=None):
     }
 
 
-def keras_adapter(mail, signals, bundle_id=None):
+def keras_adapter(mail, signals, bundle_id=None, *, progress=None):
     from .keras_client import analyze_with_keras
 
-    return (
-        analyze_with_keras(mail)
-        if bundle_id is None
-        else analyze_with_keras(mail, bundle_id)
-    )
+    arguments = () if bundle_id is None else (bundle_id,)
+    options = {} if progress is None else {"progress": progress}
+    return analyze_with_keras(mail, *arguments, **options)
 
 
-def xgboost_adapter(mail, signals, bundle_id=None):
+def xgboost_adapter(mail, signals, bundle_id=None, *, progress=None):
     from .xgboost_client import analyze_with_xgboost
 
-    return (
-        analyze_with_xgboost(mail)
-        if bundle_id is None
-        else analyze_with_xgboost(mail, bundle_id)
-    )
+    arguments = () if bundle_id is None else (bundle_id,)
+    options = {} if progress is None else {"progress": progress}
+    return analyze_with_xgboost(mail, *arguments, **options)
 
 
 ENGINES = {
@@ -130,15 +152,20 @@ def validate_bundle_selection(engine, bundle_id):
         raise ValueError("Invalid engine bundle selection")
 
 
-def _analyze(mail, signals, engine, language, bundle_id, technical):
+def _analyze(mail, signals, engine, language, bundle_id, technical, progress):
     adapter = ENGINES[engine]
     validate_bundle_selection(engine, bundle_id)
+    options = (
+        {"progress": progress}
+        if progress is not None and adapter.get("selectable_bundle")
+        else {}
+    )
     if bundle_id is not None:
-        result, details = adapter["run"](mail, signals, bundle_id)
+        result, details = adapter["run"](mail, signals, bundle_id, **options)
     elif adapter["input"] == "email_metadata_rules" and technical is not None:
         result, details = adapter["run"](mail, signals, technical=technical)
     else:
-        result, details = adapter["run"](mail, signals)
+        result, details = adapter["run"](mail, signals, **options)
     limitations = "Ocena modelu, nie prawdopodobieństwo. Brak wykrytych sygnałów nie gwarantuje bezpieczeństwa. Załączniki analizowano tylko statycznie w ustalonym zakresie; nie uruchamiano plików, nie skanowano malware ani nie odwiedzano stron."
     if mail.get("input_kind") == "pasted":
         limitations += (

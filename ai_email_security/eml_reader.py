@@ -7,6 +7,7 @@ from .config import SETTINGS
 from .attachment_analysis import attachment_metadata, public_attachment_metadata
 from .attachment_extraction import ExtractionBudget
 from .language import detect_language
+from .progress import step
 from .url_analysis import discover_http_urls, visible_hostname
 
 MAX_BYTES = SETTINGS["limits"]["file_bytes"]
@@ -86,7 +87,14 @@ class HTMLText(HTMLParser):
 
 
 def normalized_message(
-    headers, body, links=(), attachments=(), *, input_kind, link_labels=()
+    headers,
+    body,
+    links=(),
+    attachments=(),
+    *,
+    input_kind,
+    link_labels=(),
+    progress=None,
 ):
     body = body.strip()
     if len(body) + len(str(headers.get("Subject", ""))) > MAX_TEXT:
@@ -103,6 +111,8 @@ def normalized_message(
         or len(link_labels) > SETTINGS["urls"]["max_links"]
     ):
         raise InputError("Wiadomość zawiera zbyt wiele odnośników do analizy.")
+    with step(progress, "language"):
+        language = detect_language(values["Subject"], body)
     result = {
         "headers": values,
         "header_counts": counts,
@@ -111,7 +121,7 @@ def normalized_message(
         "link_labels": list(link_labels),
         "attachments": list(attachments),
         "input_kind": input_kind,
-        "language": detect_language(str(headers.get("Subject", "")), body),
+        "language": language,
     }
     base = {**result, "attachments": public_attachment_metadata(result["attachments"])}
     if len(json.dumps(base, ensure_ascii=False)) > MAX_TEXT:
@@ -134,7 +144,7 @@ def normalized_headers(source):
     return values, counts
 
 
-def read_text(subject, body):
+def read_text(subject, body, *, progress=None):
     if not isinstance(subject, str) or not isinstance(body, str):
         raise InputError("Temat i treść muszą być tekstem.")
     if not subject.strip() and not body.strip():
@@ -143,10 +153,12 @@ def read_text(subject, body):
         raise InputError(
             f"Wiadomość przekracza limit: {MAX_TEXT} znaków danych do analizy."
         )
-    return normalized_message({"Subject": subject}, body, input_kind="pasted")
+    return normalized_message(
+        {"Subject": subject}, body, input_kind="pasted", progress=progress
+    )
 
 
-def read_eml(raw):
+def read_eml(raw, *, progress=None):
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_BYTES:
         raise InputError("Plik jest pusty lub przekracza limit 5 MB.")
     try:
@@ -177,12 +189,13 @@ def read_eml(raw):
                     raise InputError("Wiadomość przekracza limit liczby załączników.")
                 payload = part.get_payload(decode=True)
                 payload = None if part.defects else payload
-                metadata = attachment_metadata(
-                    part.get_filename() or "(bez nazwy)",
-                    part.get_content_type(),
-                    payload,
-                )
-                attachments.append(extractor.extract(metadata, payload))
+                with step(progress, "attachment_extraction"):
+                    metadata = attachment_metadata(
+                        part.get_filename() or "(bez nazwy)",
+                        part.get_content_type(),
+                        payload,
+                    )
+                    attachments.append(extractor.extract(metadata, payload))
                 continue
             if part.is_multipart():
                 children = part.get_payload()
@@ -213,6 +226,7 @@ def read_eml(raw):
             attachments,
             input_kind="eml",
             link_labels=link_labels,
+            progress=progress,
         )
     except InputError:
         raise
