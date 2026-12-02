@@ -125,9 +125,8 @@ class TrainingTests(unittest.TestCase):
                 ),
                 patch("evaluate_model.approved_manifest", return_value=manifest),
                 patch(
-                    "evaluate_model.load_split",
-                    side_effect=lambda folder, manifest, name: parts[name],
-                ),
+                    "evaluate_model.load_bundle", wraps=keras_client.load_bundle
+                ) as frozen_load,
             ):
                 output = run_training(root, "abc")
                 self.assertEqual(
@@ -148,7 +147,13 @@ class TrainingTests(unittest.TestCase):
                     ),
                     1,
                 )
-                final = evaluate_frozen(output, root)
+
+                def final_split(folder, manifest, name):
+                    self.assertEqual(frozen_load.call_count, 7)
+                    return parts[name]
+
+                with patch("evaluate_model.load_split", side_effect=final_split):
+                    final = evaluate_frozen(output, root)
                 summary = json.loads(
                     (final / "summary.json").read_text(encoding="utf-8")
                 )

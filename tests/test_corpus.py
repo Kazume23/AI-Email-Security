@@ -1,9 +1,12 @@
 import json
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
+from ai_email_security.config import SETTINGS
 
 from prepare_experiment import (
     approved_manifest,
@@ -11,8 +14,9 @@ from prepare_experiment import (
     filter_groups,
     group_all,
     load_candidates,
+    load_split,
     normalize,
-    split_corpus,
+    prepare,
 )
 
 
@@ -24,6 +28,36 @@ def records(texts, labels, source, role, campaigns=None):
 
 
 class CorpusTests(unittest.TestCase):
+    def test_known_campaign_crosses_source_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            specs = []
+            for name, text, role in (
+                ("dev", "Garden meeting", "development"),
+                ("external", "Library schedule", "independent"),
+            ):
+                path = root / f"{name}.jsonl"
+                path.write_text(
+                    json.dumps(
+                        {"text": text, "label": 0, "campaign": "shared-campaign"}
+                    ),
+                    encoding="utf-8",
+                )
+                specs.append(
+                    {
+                        "id": name,
+                        "source": name,
+                        "role": role,
+                        "path": path.name,
+                        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    }
+                )
+            frames, _, failures = load_candidates(specs, root)
+            self.assertFalse(failures)
+            grouped = group_all(frames)
+            self.assertEqual(grouped["group"].nunique(), 1)
+            self.assertTrue(filter_groups(grouped)[2].empty)
+
     def test_conflicting_historical_groups_still_exclude_candidates(self):
         old = records(
             ["Quarterly meeting schedule", "Prior document"],
@@ -114,22 +148,60 @@ class CorpusTests(unittest.TestCase):
             "nickel",
             "opal",
         ]
-        development = records(words, [0, 1] * 20, "dev", "development")
-        external = records(["teacher", "carpenter"], [0, 1], "test", "independent")
-        combined = group_all([development, external])
-        legacy, new, independent, _ = filter_groups(combined)
-        parts = split_corpus(
-            legacy,
-            new,
-            independent,
-            new,
-            {"min_train_groups_per_class": 1, "min_evaluation_groups_per_class": 1},
-        )
-        assert_disjoint(parts)
-        for frame in parts.values():
-            self.assertEqual(set(frame["label"]), {0, 1})
-        with self.assertRaises(ValueError):
-            assert_disjoint({"train": parts["train"], "test": parts["train"]})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            specs = []
+            for name, texts, labels, role in (
+                ("dev", words, [0, 1] * 20, "development"),
+                ("heldout", ["teacher", "carpenter"], [0, 1], "independent"),
+            ):
+                path = root / f"{name}.jsonl"
+                pd.DataFrame({"text": texts, "label": labels}).to_json(
+                    path, orient="records", lines=True
+                )
+                specs.append(
+                    {
+                        "id": name,
+                        "source": name,
+                        "role": role,
+                        "path": path.name,
+                        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    }
+                )
+            candidate_manifest = root / "candidates.json"
+            candidate_manifest.write_text(json.dumps({"sources": specs}))
+            history = records(["Historical reference"], [0], "old", "history")
+            with (
+                patch.dict(
+                    SETTINGS["experiment"],
+                    {
+                        "min_train_groups_per_class": 1,
+                        "min_evaluation_groups_per_class": 1,
+                    },
+                ),
+                patch("prepare_experiment.project_path", return_value=root),
+                patch(
+                    "prepare_experiment.historical_frames",
+                    return_value=([history], {"fixture": "technical"}),
+                ),
+                patch("prepare_experiment.is_reviewed", return_value=True),
+            ):
+                output = prepare(
+                    audit_only=False, candidate_manifest=candidate_manifest
+                )
+                manifest = approved_manifest(output)
+                parts = {
+                    name: load_split(output, manifest, name)
+                    for name in ("train", "validation", "test", "independent")
+                }
+                assert_disjoint(parts)
+                for frame in parts.values():
+                    self.assertEqual(set(frame["label"]), {0, 1})
+                with self.assertRaises(ValueError):
+                    assert_disjoint({"train": parts["train"], "test": parts["train"]})
+                (output / "test.jsonl").write_text("changed")
+                with self.assertRaises(ValueError):
+                    load_split(output, manifest, "test")
 
     def test_source_checks_and_unapproved_manifest(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -211,9 +211,6 @@ def load_candidates(specs, base, audit_only=False):
         frame = frame.rename(columns=spec.get("columns", {}))
         records = normalize(frame, source, role, spec.get("label_map"))
         records["candidate"] = identifier
-        records["campaign"] = records["campaign"].where(
-            records["campaign"].eq(""), source + ":" + records["campaign"]
-        )
         frames.append(records)
     return frames, hashes, failures
 
@@ -400,7 +397,13 @@ def approved_manifest(folder):
     if set(manifest["splits"]) != set(SPLITS):
         raise ValueError("Incomplete approved dataset")
     verify_file(folder / "audit.json", manifest["audit_sha256"])
-    if read_json(folder / "audit.json")["status"] != "approved":
+    audit = read_json(folder / "audit.json")
+    if (
+        audit["status"] != "approved"
+        or audit["historical_hashes"] != manifest["historical_hashes"]
+        or audit["candidate_hashes"] != manifest["candidate_hashes"]
+        or audit.get("candidate_errors")
+    ):
         raise ValueError("Corpus audit is not approved")
     for name in SPLITS:
         minimum = SETTINGS["experiment"][
@@ -408,7 +411,8 @@ def approved_manifest(folder):
             if name == "train"
             else "min_evaluation_groups_per_class"
         ]
-        if min(manifest["splits"][name]["groups_per_class"].values()) < minimum:
+        counts = manifest["splits"][name]["groups_per_class"]
+        if set(counts) != {"0", "1"} or min(counts.values()) < minimum:
             raise ValueError(f"Insufficient recorded groups in {name}")
     return manifest
 
@@ -440,10 +444,24 @@ def load_split(folder, manifest, name):
         or frame["digest"].duplicated().any()
         or frame["text"].isna().any()
         or frame["source"].isna().any()
+        or frame["group"].eq("").any()
+        or frame["source"].eq("").any()
+        or not frame["text"]
+        .str.len()
+        .between(1, SETTINGS["limits"]["text_chars"])
+        .all()
+        or (frame.groupby("group")["label"].nunique() > 1).any()
     ):
         raise ValueError(f"Invalid verified split: {name}")
     if not frame["text"].map(text_digest).eq(frame["digest"]).all():
         raise ValueError(f"Invalid text digest: {name}")
+    if (
+        not frame["text"]
+        .map(lambda text: prepare_text("", text))
+        .eq(frame["text"])
+        .all()
+    ):
+        raise ValueError(f"Unnormalized text: {name}")
     if group_counts(frame) != info["groups_per_class"]:
         raise ValueError(f"Group counts do not match manifest: {name}")
     frame[["campaign", "category"]] = frame[["campaign", "category"]].fillna("")

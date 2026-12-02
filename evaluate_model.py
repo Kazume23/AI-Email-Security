@@ -73,6 +73,26 @@ def validate_freeze(selection, manifest_hash):
     return models
 
 
+def load_frozen_model(frozen, baseline_id, manifest_hash):
+    started = perf_counter()
+    model, metadata = load_bundle(frozen["model_id"])
+    loaded = perf_counter() - started
+    if (
+        metadata["model_sha256"] != frozen["model_sha256"]
+        or metadata["thresholds"] != frozen["thresholds"]
+        or metadata["settings"] != frozen["settings"]
+        or architecture_of(model) != frozen["architecture"]
+    ):
+        raise ValueError("Model or thresholds changed after freezing")
+    if frozen["model_id"] != baseline_id and (
+        metadata["dataset_manifest_sha256"] != manifest_hash
+        or vocabulary_hash(text_vectorizer(model).get_vocabulary())
+        != frozen["vocabulary_sha256"]
+    ):
+        raise ValueError("Model does not match the frozen experimental corpus")
+    return frozen, model, metadata, loaded
+
+
 def evaluate_frozen(experiment, folder):
     experiment, folder = Path(experiment).resolve(), Path(folder).resolve()
     selection_path = experiment / "selection.json"
@@ -97,29 +117,14 @@ def evaluate_frozen(experiment, folder):
         },
     )
     try:
+        verified = [
+            load_frozen_model(frozen, selection["baseline_id"], manifest_hash)
+            for frozen in models
+        ]
         parts = {name: load_split(folder, manifest, name) for name in SPLITS}
         assert_disjoint(parts)
         results = []
-        for frozen in models:
-            started = perf_counter()
-            model, metadata = load_bundle(frozen["model_id"])
-            loaded = perf_counter() - started
-            if (
-                metadata["model_sha256"] != frozen["model_sha256"]
-                or metadata["thresholds"] != frozen["thresholds"]
-                or metadata["settings"] != frozen["settings"]
-                or architecture_of(model) != frozen["architecture"]
-            ):
-                raise ValueError("Model or thresholds changed after freezing")
-            if frozen["model_id"] != selection["baseline_id"]:
-                if (
-                    metadata["dataset_manifest_sha256"] != manifest_hash
-                    or vocabulary_hash(text_vectorizer(model).get_vocabulary())
-                    != frozen["vocabulary_sha256"]
-                ):
-                    raise ValueError(
-                        "Model does not match the frozen experimental corpus"
-                    )
+        for frozen, model, metadata, loaded in verified:
             result = {
                 "model_id": frozen["model_id"],
                 "architecture": frozen["architecture"],
