@@ -265,6 +265,13 @@ przycisk zapisuje wszystkie wykresy i tabele w katalogu raportu. Odczyt
 statystyk nie uruchamia modeli. Podsumowanie i pliki wykresów zawierają
 oznaczenie demonstracji, danych rozwojowych lub zatwierdzonego odłożonego
 podziału, a także informację o integralności i ewentualnych brakach.
+
+Automatyczne sprawdzanie kodu jest skonfigurowane dla Python 3.11 na Linux
+i Windows, aby objąć oba warianty limitowania procesu ekstrakcji dokumentów.
+Instalacja używa przypiętych plików requirements, a zadania wykonują
+`pip check`, Ruff i cały zestaw unittest, bez lokalnej Ollamy, prawdziwego API
+reputacji lub dużego korpusu. Test zależności sprawdza również zapisane wersje
+pakietów i platformowe markery.
 Brak mianownika daje null. Zgodność dotyczy dokładnego werdyktu, wyłącznie gdy
 oba modele zakończyły analizę. Nie jest miarą poprawności.
 
