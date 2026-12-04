@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 
 from .artifacts import bundle_directory, sha256_file, read_json, write_json
@@ -13,6 +15,7 @@ METADATA_FILE = "metadata.json"
 
 
 def limited_file(directory, name, maximum):
+    directory = Path(directory).resolve()
     path = directory / name
     if (
         path.resolve().parent != directory

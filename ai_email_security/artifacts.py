@@ -30,6 +30,7 @@ def bundle_directory(folder, identifier):
 
 
 def artifact_fingerprint(directory, filenames):
+    directory = Path(directory).resolve()
     fingerprints = []
     for name in filenames:
         path = directory / name

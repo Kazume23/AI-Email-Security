@@ -15,7 +15,7 @@ from ai_email_security.tfidf_features import (
     restore_vectorizer,
     vectorizer_state,
 )
-from ai_email_security.artifacts import sha256_file
+from ai_email_security.artifacts import artifact_fingerprint, sha256_file
 from ai_email_security.xgboost_artifact import read_bundle
 from ai_email_security import xgboost_client
 from ai_email_security.analyzer import analyze_text
@@ -125,8 +125,13 @@ class TfidfTests(unittest.TestCase):
                 self.assertEqual(
                     selection["metadata_sha256"], sha256_file(bundle / "metadata.json")
                 )
+                alias = bundle / ".." / bundle_id
+                self.assertEqual(
+                    artifact_fingerprint(alias, ("metadata.json", "model.ubj")),
+                    artifact_fingerprint(bundle, ("metadata.json", "model.ubj")),
+                )
                 model, vectorizer, metadata = read_bundle(
-                    bundle, bundle_id, selection["metadata_sha256"]
+                    alias, bundle_id, selection["metadata_sha256"]
                 )
                 self.assertEqual(metadata["model_id"], bundle_id)
                 self.assertNotIn("drawing", vectorizer.vocabulary_)
