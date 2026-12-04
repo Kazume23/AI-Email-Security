@@ -6,7 +6,9 @@ from unittest.mock import patch
 
 
 def start_app(*, research=False):
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+    app = AppTest.from_file(
+        str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=20
+    ).run()
     if research:
         app.radio[0].set_value("research").run()
     return app
@@ -243,6 +245,66 @@ class UITests(unittest.TestCase):
         self.assertEqual(app.session_state["report"]["schema_version"], "multiagent-v1")
         self.assertIn("Agent socjotechniczny", [item.value for item in app.subheader])
         self.assertTrue(app.get("download_button"))
+
+    def test_batch_user_flow_keeps_valid_reports_and_isolates_bad_input(self):
+        from ai_email_security.ollama_client import EngineUnavailable
+        from tests.test_demo import VALID
+
+        with (
+            patch(
+                "ai_email_security.keras_client.analyze_with_keras",
+                return_value=(VALID, {"model": "keras"}),
+            ) as keras,
+            patch(
+                "ai_email_security.xgboost_client.analyze_with_xgboost",
+                side_effect=EngineUnavailable(code="xgboost_model_unavailable"),
+            ),
+            patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID),
+            patch("ai_email_security.pipeline.call_model", return_value=VALID) as final,
+        ):
+            app = start_app()
+            app.radio[1].set_value("batch").run()
+            self.assertTrue(app.file_uploader[0].accept_multiple_files)
+            app.file_uploader[0].set_value(
+                [
+                    (
+                        "private-first.eml",
+                        b"Subject: Meeting\n\nWe meet tomorrow.",
+                        "message/rfc822",
+                    ),
+                    ("invalid.eml", b"no headers", "message/rfc822"),
+                    (
+                        "private-last.eml",
+                        b"Subject: Agenda\n\nHere is the agenda.",
+                        "message/rfc822",
+                    ),
+                ]
+            ).run()
+            app.button[0].click().run()
+        self.assertFalse(app.exception)
+        report = app.session_state["report"]
+        self.assertEqual(report["schema_version"], "batch-v1")
+        self.assertEqual(report["status"], "limited")
+        self.assertEqual(report["statuses"], {"limited": 2, "rejected": 1})
+        self.assertEqual(keras.call_count, 2)
+        self.assertEqual(final.call_count, 2)
+        self.assertEqual(set(app.session_state["prepared_mail"]), {0, 2})
+        self.assertNotIn("private-first.eml", json.dumps(report))
+        events = app.session_state["progress_events"]
+        case_results = [
+            (event["case"], event["status"])
+            for event in events
+            if event["stage"] == "batch_case" and event["status"] != "running"
+        ]
+        self.assertEqual(case_results, [(0, "limited"), (1, "error"), (2, "limited")])
+        self.assertTrue(
+            any("zbiorczy" in item.proto.label for item in app.get("download_button"))
+        )
+        app.selectbox[0].select(1).run()
+        self.assertFalse(app.exception)
+        self.assertTrue(app.error)
+        app.file_uploader[0].clear().run()
+        self.assertNotIn("report", app.session_state)
 
 
 if __name__ == "__main__":

@@ -4,8 +4,10 @@ import json
 import streamlit as st
 
 from ai_email_security.analyzer import ENGINES
+from ai_email_security.config import SETTINGS
 from ai_email_security.eml_reader import InputError
 from ai_email_security.ollama_client import error_details
+from ai_email_security.reporting import report_status
 from ai_email_security.reputation import NOTICE
 from ai_email_security.ui_progress import AnalysisProgress, render_saved_progress
 from ai_email_security.ui_results import (
@@ -16,8 +18,8 @@ from ai_email_security.ui_results import (
 from ai_email_security.ui_workflow import (
     CONFIGURED,
     available_bundles,
-    report_status,
     requested_bundle,
+    run_batch,
     run_one,
 )
 
@@ -67,16 +69,29 @@ def choose_models(engine, research, compared):
 def read_input():
     kind = st.radio(
         "Źródło wiadomości",
-        ("eml", "pasted"),
-        format_func=lambda value: {"eml": "Plik EML", "pasted": "Wklej wiadomość"}[
-            value
-        ],
+        ("eml", "pasted", "batch"),
+        format_func=lambda value: {
+            "eml": "Plik EML",
+            "pasted": "Wklej wiadomość",
+            "batch": "Wiele EML",
+        }[value],
         horizontal=True,
     )
     if kind == "eml":
         uploaded = st.file_uploader("Wiadomość e-mail (maks. 5 MB)", type=["eml"])
         content = uploaded.getvalue() if uploaded else None
         fingerprint = hashlib.sha256(content).hexdigest() if content else None
+        ready = bool(content)
+    elif kind == "batch":
+        limits = SETTINGS["limits"]
+        st.caption(
+            f"Maksymalnie {limits['batch_files']} EML, po 5 MB i łącznie {limits['batch_bytes'] // (1024 * 1024)} MB. Wiadomości analizowane są kolejno."
+        )
+        files = st.file_uploader(
+            "Wiadomości e-mail", type=["eml"], accept_multiple_files=True
+        )
+        content = tuple(uploaded.getvalue() for uploaded in files)
+        fingerprint = tuple(hashlib.sha256(raw).hexdigest() for raw in content)
         ready = bool(content)
     else:
         subject = st.text_input("Temat")
@@ -156,15 +171,16 @@ if submitted:
     clear_results()
     progress = AnalysisProgress()
     try:
-        report, error, mail = run_one(
-            kind,
-            content,
-            engine,
+        options = dict(
             bundles=bundles,
             compare_engines=compared,
             reputation=reputation,
             progress=progress,
         )
+        if kind == "batch":
+            report, error, mail = run_batch(content, engine, **options)
+        else:
+            report, error, mail = run_one(kind, content, engine, **options)
         st.session_state["report"] = report
         st.session_state["analysis_error"] = error
         st.session_state["prepared_mail"] = mail

@@ -2,6 +2,8 @@ import streamlit as st
 
 
 OPERATIONS = {
+    "batch_validation": "Sprawdzenie limitów pakietu",
+    "batch_case": "Analiza wiadomości",
     "read_email": "Odczytywanie wiadomości",
     "language": "Rozpoznawanie języka",
     "attachment_extraction": "Ograniczony odczyt zawartości załącznika",
@@ -37,7 +39,10 @@ FINAL_STATES = {
 
 
 def event_label(event):
-    return OPERATIONS[event["stage"]]
+    label = OPERATIONS[event["stage"]]
+    if "case" in event:
+        return f"Wiadomość {event['case'] + 1}: {label}"
+    return label
 
 
 def event_line(event):

@@ -5,6 +5,7 @@ import streamlit as st
 from .config import SETTINGS
 from .ollama_client import AnalysisError
 from .reputation import NOTICE
+from .reporting import report_verdict
 
 
 LABELS = {
@@ -48,6 +49,14 @@ CATEGORY_LABELS = {
     "suspicious_link": "Podejrzany odnośnik",
     "attachment_lure": "Nakłanianie do otwarcia załącznika",
     "prompt_injection": "Próba manipulowania analizą",
+}
+CASE_LABELS = {
+    "completed": "Zakończona",
+    "limited": "Ograniczona",
+    "incomplete": "Nieukończona",
+    "rejected": "Odrzucona",
+    "error": "Błąd",
+    "unavailable": "Niedostępny silnik",
 }
 
 
@@ -323,9 +332,57 @@ def render_single(report, mail, key, engine):
 
 
 def render_report(report, mail, key, engine, *, research):
-    if engine == "compare":
+    if report.get("schema_version") == "batch-v1":
+        render_batch(report, mail or {}, key, engine, research=research)
+    elif engine == "compare":
         render_comparison(report, mail, key)
     elif engine in ("layered", "agents"):
         render_decision(report, mail, key, research=research)
     else:
         render_single(report, mail, key, engine)
+
+
+def render_batch(report, prepared, key, engine, *, research):
+    st.subheader("Wyniki pakietu wiadomości")
+    st.caption(
+        f"Liczba wiadomości: {report['count']} • czas całego pakietu: {report['total_seconds']:.3f} s"
+    )
+    items = report["results"]
+    st.dataframe(
+        [
+            {
+                "Wiadomość": item["index"] + 1,
+                "Status": CASE_LABELS[item["status"]],
+                "Werdykt": LABELS.get(report_verdict(item["report"]), "—"),
+                "Czas (s)": round(item["seconds"], 3),
+            }
+            for item in items
+        ],
+        hide_index=True,
+    )
+    st.caption(
+        "W porównaniu niezależnych modeli nie ma wspólnego werdyktu. Nieukończone analizy także nie otrzymują zastępczej klasy."
+    )
+    index = st.selectbox(
+        "Szczegóły wiadomości",
+        tuple(item["index"] for item in items),
+        format_func=lambda i: f"Wiadomość {i + 1}",
+        key=f"{key}-case",
+    )
+    item = items[index]
+    if item["report"]:
+        render_report(
+            item["report"],
+            prepared.get(index),
+            f"{key}-case-{index}",
+            engine,
+            research=research,
+        )
+    else:
+        error = item["error"]
+        st.error(f"{CASE_LABELS[item['status']]}: {error['message']} ({error['code']})")
+        if research:
+            render_error_diagnostics(engine, error)
+    download_json(
+        "Pobierz zbiorczy raport JSON", report, "batch-report.json", f"{key}-batch"
+    )

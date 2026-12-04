@@ -1,8 +1,10 @@
 import re
 
 from .artifacts import artifact_fingerprint, bundle_directory, read_json
+from .batch import process_batch
 from .comparison import compare_prepared
 from .config import project_path
+from .ollama_client import AnalysisError, EngineUnavailable
 from .pipeline import prepare_eml, prepare_text
 from .progress import step
 from .text_features import PREPROCESSING_VERSION
@@ -88,7 +90,7 @@ def run_one(
     else:
         item = session.independent(engine, bundle_id=bundles.get(engine))
         if item["status"] != "success":
-            return None, item["error"], session.mail
+            return None, {**item["error"], "status": item["status"]}, session.mail
         with step(progress, "report"):
             report = {
                 **item["report"],
@@ -98,15 +100,33 @@ def run_one(
     return report, None, session.mail
 
 
-def report_status(report, error=None):
-    if report is None or error is not None:
-        return "incomplete"
-    if report.get("schema_version") == "comparison-v1":
-        successful = sum(
-            item["status"] == "success" for item in report["results"].values()
+def run_batch(files, engine, *, bundles, compare_engines, reputation, progress=None):
+    prepared = {}
+
+    def run_case(index, raw):
+        def case_progress(event):
+            if progress is not None:
+                progress({**event, "case": index})
+
+        report, error, mail = run_one(
+            "eml",
+            raw,
+            engine,
+            bundles=bundles,
+            compare_engines=compare_engines,
+            reputation=reputation,
+            progress=case_progress if progress else None,
         )
-        if not successful:
-            return "incomplete"
-        if successful < len(report["results"]):
-            return "limited"
-    return report.get("status", "completed")
+        if error is not None:
+            error_type = (
+                EngineUnavailable if error["status"] == "unavailable" else AnalysisError
+            )
+            raise error_type(
+                error["message"],
+                code=error["code"],
+                diagnostics=error.get("diagnostics"),
+            )
+        prepared[index] = mail
+        return report
+
+    return process_batch(files, run_case=run_case, progress=progress), None, prepared

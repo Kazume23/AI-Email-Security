@@ -4,9 +4,12 @@ from time import perf_counter
 from .ollama_client import EngineUnavailable
 
 
-def emit(progress, stage, status, seconds=None):
+def emit(progress, stage, status, seconds=None, *, case=None):
     if progress is not None:
-        progress({"stage": stage, "status": status, "seconds": seconds})
+        event = {"stage": stage, "status": status, "seconds": seconds}
+        if case is not None:
+            event["case"] = case
+        progress(event)
 
 
 @contextmanager

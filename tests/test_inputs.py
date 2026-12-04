@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from ai_email_security.analyzer import analyze_text
-from ai_email_security.batch import analyze_batch
+from ai_email_security.batch import analyze_batch, process_batch
 from ai_email_security.comparison import compare_text
 from ai_email_security.eml_reader import InputError, MAX_BYTES, MAX_TEXT, read_text
 from ai_email_security.config import SETTINGS
@@ -89,6 +89,30 @@ class InputTests(unittest.TestCase):
             report = analyze_batch([b"x" * (MAX_BYTES + 1), b"ok"], analyze_one=model)
         self.assertEqual(report["results"][0]["status"], "rejected")
         model.assert_called_once_with(b"ok")
+
+    def test_batch_runner_tracks_original_index_and_status(self):
+        from unittest.mock import Mock
+
+        cases = Mock(side_effect=[{"status": "incomplete"}, {"analysis": VALID}])
+        events = []
+        report = process_batch(
+            [b"a", b"", b"c"], run_case=cases, progress=events.append
+        )
+        self.assertEqual(
+            [call.args for call in cases.call_args_list], [(0, b"a"), (2, b"c")]
+        )
+        self.assertEqual(
+            report["statuses"], {"incomplete": 1, "rejected": 1, "completed": 1}
+        )
+        self.assertEqual(report["status"], "limited")
+        self.assertEqual(
+            [
+                (event["case"], event["status"])
+                for event in events
+                if event["stage"] == "batch_case" and event["status"] != "running"
+            ],
+            [(0, "error"), (1, "error"), (2, "success")],
+        )
 
     def test_pasted_text_uses_shared_structure(self):
         mail = read_text(

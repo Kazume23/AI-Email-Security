@@ -19,6 +19,11 @@ W trybie badawczym diagnostyka wpływu fragmentów korzysta z przygotowanej wiad
 w pamięci i konkretnego artefaktu Keras wraz z hashem zapisanym w raporcie,
 nie ze zmienionego później modelu domyślnego.
 
+Opcja „Wiele EML” przyjmuje do 10 plików po 5 MB i łącznie 15 MB, analizowanych
+kolejno. Raport `batch-v1` podaje status, czasy i osobne wyniki według kolejności
+plików, także kiedy pojedynczy przypadek zostanie odrzucony. Szczegóły jednej
+wiadomości i zbiorcze wyniki JSON są dostępne bez ponownego analizowania pozostałych.
+
 ## Architektura
 
 analyze(raw, engine=...) zachowuje dotychczasowy raport i wyjątki.
