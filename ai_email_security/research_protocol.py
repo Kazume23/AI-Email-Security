@@ -10,7 +10,7 @@ from .artifacts import (
     write_json,
 )
 from .config import SETTINGS, project_path
-from .evaluation import warning_quality
+from .evaluation import FALSE_ALARM_COST, MISSED_ATTACK_COST
 from .experiment_configs import (
     configuration_metadata,
     model_dependencies,
@@ -39,8 +39,8 @@ FREEZE_SCHEMA = "comparison-freeze-v1"
 FINAL_SPLITS = ("test", "independent")
 QUALITY_POLICY = {
     "warning_positive": ["suspicious", "dangerous"],
-    "false_alarm_cost": 1,
-    "missed_attack_cost": 4,
+    "false_alarm_cost": FALSE_ALARM_COST,
+    "missed_attack_cost": MISSED_ATTACK_COST,
     "criterion": "loss_below_both_trivial_policies",
     "require_both_classes": True,
     "require_full_coverage": True,
@@ -118,27 +118,6 @@ def read_verified_rows(folder, info):
         for line in (folder / "cases.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     return rows, read_json(folder / "summary.json")
-
-
-def quality_record(metrics, rows, name):
-    report = {
-        "coverage": metrics["coverage"],
-        "warnings": {
-            "false_positive": metrics["fp"],
-            "false_negative": metrics["fn"],
-            "true_positive": metrics["tp"],
-            "true_negative": metrics["tn"],
-        },
-    }
-    quality = warning_quality(report)
-    complete = all(
-        row["results"][name].get("execution_status") == "completed" for row in rows
-    )
-    return {
-        **quality,
-        "complete_selected_stages": complete,
-        "passes": quality["passes"] and complete,
-    }
 
 
 def observed_artifacts(rows, names):
@@ -247,7 +226,7 @@ def build_freeze_record(
         "libraries": info["libraries"],
         "quality_policy": QUALITY_POLICY,
         "validation_quality": {
-            name: quality_record(metrics[name], rows, name) for name in names
+            name: metrics[name]["warning_quality"] for name in names
         },
     }
 

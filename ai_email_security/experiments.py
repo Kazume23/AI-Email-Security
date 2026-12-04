@@ -1,7 +1,6 @@
 import csv
 import hashlib
 import json
-import statistics
 import subprocess
 import sys
 import uuid
@@ -16,85 +15,17 @@ from .artifacts import sha256_file
 from .comparison import INPUT_PROFILES, compare, resolve_engines
 from .config import ROOT, SETTINGS, project_path
 from .eml_reader import InputError
-from .evaluation import binary_metrics, ratio
 from .experiment_configs import (
     configuration_metadata,
     prompt_records,
     uses_qwen,
     validate_configurations,
 )
+from .experiment_summary import summarize
 from .ollama_client import DIAGNOSTIC_FIELDS, ollama_snapshot
 from .pipeline import prepare_eml, prepare_text
 from .qwen_prompts import THREAT_CATEGORIES
-
-
-def engine_summary(rows, name):
-    items = [(row["label"], row["results"][name]) for row in rows]
-    valid = [(label, item) for label, item in items if item["status"] == "success"]
-    metrics = binary_metrics(
-        [label for label, _ in valid],
-        [item["verdict"] != "safe" for _, item in valid],
-        undefined=None,
-    )
-    times = [item["seconds"] for _, item in items if item["seconds"] is not None]
-    engine_errors = sum(
-        row["results"][name]["status"] == "error" and row.get("input_error") is None
-        for row in rows
-    )
-    return {
-        "count": len(items),
-        "success": len(valid),
-        "coverage": ratio(len(valid), len(items)),
-        "errors": sum(item["status"] == "error" for _, item in items),
-        "engine_errors": engine_errors,
-        "input_errors": sum(row.get("input_error") is not None for row in rows),
-        "unavailable": sum(item["status"] == "unavailable" for _, item in items),
-        **{key: metrics[key] for key in ("precision", "recall", "f1", "fpr")},
-        "tp": metrics["true_positive"],
-        "fp": metrics["false_positive"],
-        "fn": metrics["false_negative"],
-        "tn": metrics["true_negative"],
-        "first_seconds": times[0] if times else None,
-        "mean_seconds": statistics.mean(times) if times else None,
-        "median_seconds": statistics.median(times) if times else None,
-    }
-
-
-def summarize(rows, engines=None, *, names=None):
-    engines = resolve_engines(engines) if names is None else tuple(names)
-    if not engines or len(set(engines)) != len(engines):
-        raise ValueError("Invalid experiment result names")
-    shared = [
-        row
-        for row in rows
-        if all(row["results"][name]["status"] == "success" for name in engines)
-    ]
-    agreements = (
-        sum(
-            len({row["results"][name]["verdict"] for name in engines}) == 1
-            for row in shared
-        )
-        if len(engines) > 1
-        else 0
-    )
-    agreement_denominator = len(shared) if len(engines) > 1 else 0
-    return {
-        "count": len(rows),
-        "engines": {name: engine_summary(rows, name) for name in engines},
-        "agreement_count": agreements,
-        "agreement_denominator": agreement_denominator,
-        "agreement_rate": ratio(agreements, agreement_denominator),
-        "input_errors": sum(row.get("input_error") is not None for row in rows),
-        "shared_successful": {
-            "count": len(shared),
-            "coverage": ratio(len(shared), len(rows)),
-            "classes": {
-                str(label): sum(row["label"] == label for row in shared)
-                for label in (0, 1)
-            },
-            "engines": {name: engine_summary(shared, name) for name in engines},
-        },
-    }
+from .research_provenance import case_provenance, note_language
 
 
 def read_manifest(path):
@@ -115,9 +46,7 @@ def read_manifest(path):
             raise ValueError("Each case requires label 0 or 1")
         if not isinstance(case.get("path"), str) or not case["path"]:
             raise ValueError("Each case requires an EML path")
-        for key in ("source", "category"):
-            if case.get(key) is not None and not isinstance(case[key], str):
-                raise ValueError("Source and category must be strings")
+        case_provenance(case)
         identifiers.add(case["id"])
         cases.append(case)
     if not cases:
@@ -285,8 +214,8 @@ def library_versions():
     return versions
 
 
-def case_row(case):
-    row = {key: case.get(key) for key in ("id", "label", "source", "category")}
+def case_row(case, *, approved=False):
+    row = case_provenance(case, approved=approved)
     row.update(
         input_sha256=None, input_error=None, parsing_seconds=None, total_seconds=None
     )
@@ -320,6 +249,7 @@ def compare_case(case, base, input_profile, engines=None):
         raw = eml_bytes(case, base)
         row["input_sha256"] = hashlib.sha256(raw).hexdigest()
         report = compare(raw, input_profile=input_profile, engines=engines)
+        note_language(row, report.get("language"))
         row.update(
             agreement=report["agreement"],
             parsing_seconds=report["parsing_seconds"],
@@ -402,7 +332,7 @@ def configured_case(case, base, configurations):
 
 
 def configured_text_case(case, configurations):
-    row = case_row(case)
+    row = case_row(case, approved=True)
     started = perf_counter()
     try:
         text = case["text"]
@@ -436,6 +366,7 @@ def preparation_failure(row, configurations, exc):
 
 
 def evaluate_prepared_case(row, session, configurations, started):
+    note_language(row, session.mail.get("language"))
     results = {}
     for config in configurations:
         try:
@@ -649,6 +580,16 @@ def execute_run(
         "label",
         "source",
         "category",
+        "campaign",
+        "language",
+        "language_declared",
+        "language_detected",
+        "language_basis",
+        "data_origin",
+        "ai_generation",
+        "generation_method",
+        "generator",
+        "provenance_status",
         "configuration",
         "engine",
         "model",

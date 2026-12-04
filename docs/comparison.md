@@ -192,7 +192,13 @@ jako odniesienie, bez deklarowania ich jako akceptowalnych.
 
 Manifest zawiera po jednym obiekcie JSON na linię: id (unikalny tekst), path
 (ścieżka EML względem manifestu lub absolutna), label (0 legalny, 1 atak), opcjonalnie
-source i category. Te identyfikatory są zapisywane, więc nie umieszczaj w nich
+source, category, campaign, language (en/pl/mixed/other/unknown),
+data_origin (real/synthetic/unknown), generation_method, generator i template_id.
+Do oddzielnych grup generatywnej AI używamy wyraźnie udokumentowanego
+`ai_generated` / `llm_generated` albo `ai_modified` / `llm_modified`.
+Nie wnioskujemy o pochodzeniu AI z samej wiadomości. Wykryty język zapisujemy
+osobno od deklarowanego, z podstawą przypisania grupy. Identyfikatory są
+krótkimi publicznymi etykietami; nie umieszczaj w nich
 adresów ani prywatnej treści. Walidacja manifestu następuje przed analizami.
 
 reports/experiments/<czas-id>/ zawiera run.json, cases.jsonl, cases.csv i summary.json.
@@ -215,6 +221,17 @@ zmian pomiędzy zapytaniami.
 Ostrzeżenie to suspicious lub dangerous. Metryki każdego modelu obejmują tylko
 udane analizy, zawsze z pokryciem i licznikami błędów/niedostępności. Błąd pliku
 jest odnotowany jako input_error i nie oznacza poprawnej ani błędnej predykcji.
+Podajemy Accuracy, Precision, Recall, F1, FPR, FNR, TP/TN/FP/FN, mianowniki,
+udział wyników podejrzanych i osobne silne alarmy. ROC-AUC i trapezoidalne PR-AUC
+oraz Average Precision są liczone tylko na poprawnych ciągłych wynikach z obu
+klas; dla Qwen pozostają null. Liczebność tego podzbioru jest jawna.
+Metryki operacyjne z całego zbioru to m.in. udział poprawnie rozstrzygniętych
+przypadków i wykrytych ataków, z niewydanymi werdyktami w mianowniku; błędy
+nie są sztucznie oznaczane jako bezpieczne lub niebezpieczne. Oddzielnie
+podajemy pełne wykonanie etapów, ograniczone przebiegi, nieodczytane wiadomości,
+błędy przygotowania i niedostępność etapów. `groups` zawiera te same metryki
+według języka, pochodzenia, AI, metody generowania, kategorii, źródła i kampanii
+z jawnie nieznanymi grupami. Małe grupy mają małe mianowniki, a nie obiecany wynik.
 Brak mianownika daje null. Zgodność dotyczy dokładnego werdyktu, wyłącznie gdy
 oba modele zakończyły analizę. Nie jest miarą poprawności.
 

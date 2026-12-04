@@ -1,6 +1,10 @@
 import numpy as np
 
 
+FALSE_ALARM_COST = 1
+MISSED_ATTACK_COST = 4
+
+
 def ratio(numerator, denominator, undefined=None):
     return numerator / denominator if denominator else undefined
 
@@ -33,7 +37,7 @@ def binary_metrics(labels, predicted, undefined=0.0):
 
 def warning_quality(report):
     metrics = report["warnings"]
-    false_alarm_cost, missed_attack_cost = 1, 4
+    false_alarm_cost, missed_attack_cost = FALSE_ALARM_COST, MISSED_ATTACK_COST
     false_positive, false_negative = (
         metrics["false_positive"],
         metrics["false_negative"],

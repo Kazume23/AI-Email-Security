@@ -122,6 +122,12 @@ class ResearchProtocolTests(unittest.TestCase):
                     [call.args[2] for call in load.call_args_list].count("test"), 1
                 )
             result = json.loads((output / "run.json").read_text(encoding="utf-8"))
+            first_case = json.loads(
+                (output / "cases.jsonl").read_text(encoding="utf-8").splitlines()[0]
+            )
+            self.assertEqual(first_case["provenance_status"], "approved_corpus")
+            self.assertEqual(first_case["language_basis"], "verified_corpus_metadata")
+            self.assertEqual(first_case["data_origin"], "real")
             self.assertEqual(result["status"], "completed")
             self.assertEqual(result["validation_run_id"], validation.name)
             self.assertEqual(result["frozen_selection_sha256"], sha256_file(freeze))

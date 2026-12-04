@@ -10,11 +10,34 @@ from ai_email_security.experiment_configs import (
     validate_configurations,
 )
 from ai_email_security.pipeline import prepare_eml
+from ai_email_security.research_provenance import case_provenance, note_language
 from ai_email_security.comparison import compare
 from tests.test_demo import VALID
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_declared_language_and_origin_are_not_inferred_from_the_message(self):
+        case = {
+            "id": "public-case",
+            "label": 0,
+            "language": "pl",
+            "data_origin": "synthetic",
+            "generation_method": "LLM-generated",
+            "generator": "reported-generator",
+        }
+        row = case_provenance(case)
+        note_language(row, {"code": "en", "status": "estimated"})
+        self.assertEqual(row["language"], "pl")
+        self.assertEqual(row["language_detected"], "en")
+        self.assertEqual(row["language_basis"], "declared")
+        self.assertEqual(row["ai_generation"], "ai_generated")
+        self.assertEqual(row["provenance_status"], "operator_declared")
+        unknown = case_provenance({"id": "unknown", "label": 0})
+        note_language(unknown, {"code": "en", "status": "estimated"})
+        self.assertEqual(unknown["language_basis"], "detected")
+        self.assertEqual(unknown["data_origin"], "unknown")
+        self.assertEqual(unknown["ai_generation"], "unknown")
+
     def test_metrics_and_denominators(self):
         rows = []
         for label, verdict in [
@@ -49,12 +72,96 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(shared["classes"], {"0": 1, "1": 2})
         self.assertEqual(shared["engines"]["keras"]["fpr"], 1)
 
+    def test_scored_metrics_operational_abstentions_and_strata(self):
+        examples = [
+            (0, "safe", 0.1, "en", "real", "not_generated", "success"),
+            (0, "dangerous", 0.8, "pl", "synthetic", "ai_generated", "success"),
+            (1, "suspicious", 0.9, "en", "real", "not_generated", "success"),
+            (1, "safe", 0.2, "pl", "synthetic", "ai_modified", "success"),
+            (1, None, None, "pl", "unknown", "unknown", "unavailable"),
+            (0, None, None, "en", "real", "not_generated", "error"),
+        ]
+        rows = []
+        for index, (
+            label,
+            verdict,
+            score,
+            language,
+            origin,
+            generation,
+            status,
+        ) in enumerate(examples):
+            keras = {
+                "status": status,
+                "verdict": verdict,
+                "score": score,
+                "seconds": 1.0,
+                "component_seconds": 2.0,
+            }
+            qwen = {**keras, "score": None}
+            if index == 2:
+                qwen.update(
+                    execution_status="limited",
+                    stages={"keras": {"status": "unavailable"}},
+                )
+            rows.append(
+                {
+                    "label": label,
+                    "language": language,
+                    "data_origin": origin,
+                    "ai_generation": generation,
+                    "source": "fixture",
+                    "category": "fixture",
+                    "input_error": "input_error" if index == 5 else None,
+                    "results": {"keras": keras, "qwen": qwen},
+                }
+            )
+        result = summarize(rows)
+        keras, qwen = result["engines"]["keras"], result["engines"]["qwen"]
+        self.assertEqual(keras["accuracy"], 0.5)
+        self.assertEqual(keras["fnr"], 0.5)
+        self.assertEqual(keras["roc_auc"], 0.75)
+        self.assertIsNotNone(keras["pr_auc"])
+        self.assertEqual(keras["scored_count"], 4)
+        self.assertEqual(keras["denominators"]["recall"], 2)
+        self.assertEqual(keras["operational"]["all_case_correct_rate"], 2 / 6)
+        self.assertEqual(keras["operational"]["all_attack_detection_rate"], 1 / 3)
+        self.assertEqual(keras["operational"]["unresolved_positive"], 1)
+        self.assertEqual(keras["operational"]["unresolved_negative"], 1)
+        self.assertEqual(keras["rejected"], 1)
+        self.assertEqual(keras["mean_seconds"], 2.0)
+        self.assertIsNone(qwen["roc_auc"])
+        self.assertIsNone(qwen["pr_auc"])
+        self.assertEqual(qwen["limited_executions"], 1)
+        self.assertEqual(qwen["stage_unavailable"], 1)
+        self.assertFalse(qwen["warning_quality"]["passes"])
+        self.assertEqual(result["groups"]["language"]["pl"]["count"], 3)
+        self.assertEqual(result["groups"]["data_origin"]["synthetic"]["count"], 2)
+        self.assertEqual(result["groups"]["ai_generation"]["ai_generated"]["count"], 1)
+        self.assertIsNone(
+            result["groups"]["ai_generation"]["ai_generated"]["engines"]["keras"][
+                "roc_auc"
+            ]
+        )
+        self.assertEqual(result["shared_successful"]["count"], 4)
+
     def test_manifest_validation(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "manifest.jsonl"
             for cases in [
                 [{"id": "a", "path": "a.eml"}],
                 [{"id": "a", "path": "a.eml", "label": 0}] * 2,
+                [{"id": "a", "path": "a.eml", "label": 0, "language": "invalid"}],
+                [{"id": "a", "path": "a.eml", "label": 0, "source": "two\nlines"}],
+                [
+                    {
+                        "id": "a",
+                        "path": "a.eml",
+                        "label": 0,
+                        "data_origin": "real",
+                        "generation_method": "ai_generated",
+                    }
+                ],
             ]:
                 path.write_text("\n".join(json.dumps(case) for case in cases))
                 with self.assertRaises(ValueError):
