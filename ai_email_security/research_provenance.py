@@ -56,7 +56,8 @@ def generation_group(origin, method):
 def case_provenance(case, *, approved=False):
     fields = {key: public_label(case.get(key)) for key in PUBLIC_FIELDS}
     language = case.get("language")
-    origin = case.get("data_origin") or "unknown"
+    origin = case.get("data_origin")
+    origin = "unknown" if origin is None or origin == "" else origin
     if language is not None and (
         not isinstance(language, str) or language not in LANGUAGES
     ):

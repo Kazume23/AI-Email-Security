@@ -3,7 +3,7 @@ from functools import lru_cache
 from time import perf_counter
 
 from .artifacts import artifact_fingerprint, bundle_directory, read_json
-from .config import SETTINGS, project_path
+from .config import SETTINGS, model_cache_size, project_path
 from .evaluation import text_classifier_analysis
 from .ollama_client import AnalysisError, EngineUnavailable
 from .text_features import mail_text
@@ -18,7 +18,7 @@ def selected_bundle():
     return selection
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=model_cache_size("xgboost"))
 def _load_bundle(directory, identifier, fingerprint):
     return read_bundle(directory, identifier)
 

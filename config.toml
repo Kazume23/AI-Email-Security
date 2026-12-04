@@ -10,9 +10,11 @@ temperature = 0
 
 [keras]
 bundle = "current"
+cache_bundles = 3
 
 [xgboost]
 bundle = "current"
+cache_bundles = 2
 artifact_bytes = 67108864
 vectorizer_bytes = 16777216
 metadata_bytes = 2097152

@@ -19,6 +19,13 @@ W trybie badawczym diagnostyka wpływu fragmentów korzysta z przygotowanej wiad
 w pamięci i konkretnego artefaktu Keras wraz z hashem zapisanym w raporcie,
 nie ze zmienionego później modelu domyślnego.
 
+Cache artefaktów jest ograniczony (domyślnie trzy wersje Keras i dwie XGBoost),
+żeby w badaniu A/B/C nie wczytywać tych samych modeli przy każdej wiadomości.
+Zmiana pliku lub metadanych powoduje ponowną weryfikację artefaktu. Zatwierdzony
+przebieg sprawdza ponadto hashe wejść i rzeczywiste identyfikatory oraz hashe
+każdego udanego wyniku klasyfikatora. Udana odpowiedź Qwen bez potwierdzonej
+tożsamości nie jest wystarczająca do zamrożenia badania.
+
 Opcja „Wiele EML” przyjmuje do 10 plików po 5 MB i łącznie 15 MB, analizowanych
 kolejno. Raport `batch-v1` podaje status, czasy i osobne wyniki według kolejności
 plików, także kiedy pojedynczy przypadek zostanie odrzucony. Szczegóły jednej

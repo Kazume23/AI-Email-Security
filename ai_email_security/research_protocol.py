@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,7 +27,7 @@ from .experiments import (
     runtime_configuration,
     summarize,
 )
-from .ollama_client import ollama_snapshot
+from .ollama_client import MODEL, ollama_snapshot
 from .text_features import PREPROCESSING_VERSION
 from training_data import (
     approved_training_manifest,
@@ -133,6 +134,73 @@ def observed_artifacts(rows, names):
     return observed
 
 
+def matches_case_rows(rows, cases):
+    return len(rows) == len(cases) and all(
+        row["id"] == case["id"]
+        and row["label"] == case["label"]
+        and row["input_sha256"]
+        == hashlib.sha256(case["text"].encode("utf-8")).hexdigest()
+        and row.get("language_declared") == case.get("language")
+        and row.get("data_origin") == case.get("data_origin", "unknown")
+        for row, case in zip(rows, cases, strict=True)
+    )
+
+
+def result_identity(item, engine, bundle, fingerprints):
+    if item.get("engine") != engine:
+        return False
+    if item["status"] != "success":
+        return item.get("verdict") is None
+    if engine == "qwen":
+        return (
+            item.get("model") == MODEL
+            and (item.get("diagnostics") or {}).get("response_model") == MODEL
+        )
+    expected = fingerprints[f"{engine}:{bundle}"]
+    return (
+        item.get("model") == bundle
+        and item.get("model_sha256") == expected["model_sha256"]
+    )
+
+
+def verified_result_identities(rows, configurations, fingerprints):
+    for row in rows:
+        for config in configurations:
+            item = row["results"][config["id"]]
+            if not result_identity(
+                item, config["engine"], config.get("bundle_id"), fingerprints
+            ):
+                return False
+            kind = config["kind"]
+            if kind == "standalone":
+                continue
+            expected = (
+                {**config["bundles"], "qwen": None}
+                if kind == "layered"
+                else {"social": None, "technical": None}
+            )
+            stages = item.get("stages")
+            if stages is None:
+                if item["status"] == "success":
+                    return False
+                continue
+            if set(stages) != set(expected) or item.get("role") != (
+                "final" if kind == "layered" else "verifier"
+            ):
+                return False
+            if any(
+                not result_identity(
+                    stages[stage],
+                    stage if kind == "layered" else "qwen",
+                    bundle,
+                    fingerprints,
+                )
+                for stage, bundle in expected.items()
+            ):
+                return False
+    return True
+
+
 def validate_run_context(info, dataset_hash, profile, manifest):
     if (
         info.get("status") != "completed"
@@ -167,17 +235,15 @@ def build_freeze_record(
         raise ValueError(
             "Only configurations already evaluated on validation may be frozen"
         )
-    if (
-        info.get("system_prompts")
-        != configuration_metadata(candidates)["system_prompts"]
+    if any(
+        info.get(key) != value
+        for key, value in configuration_metadata(candidates).items()
     ):
         raise ValueError("Validation instructions differ from current instructions")
     rows, summary = read_verified_rows(validation, info)
     frame = load_training_split(dataset, manifest, "validation")
-    if (
-        info["selected_ids"] != frame["digest"].tolist()
-        or [row["id"] for row in rows] != info["selected_ids"]
-        or [row["label"] for row in rows] != frame["label"].tolist()
+    if info["selected_ids"] != frame["digest"].tolist() or not matches_case_rows(
+        rows, prepared_cases(frame)
     ):
         raise ValueError("Validation cases differ from the approved partition")
     computed = summarize(rows, names=info["configuration_order"])
@@ -195,6 +261,10 @@ def build_freeze_record(
         for key, value in fingerprints.items()
     ):
         raise ValueError("Selected artifacts changed since validation")
+    if not verified_result_identities(rows, configurations, fingerprints):
+        raise ValueError(
+            "Recorded inference identities do not match selected artifacts"
+        )
     observed = observed_artifacts(rows, names)
     if any(
         (item["engine"], item["bundle_id"], item["model_sha256"]) not in observed
@@ -330,7 +400,7 @@ def run_prepared_experiment(
         context["frozen_selection_sha256"] = sha256_file(freeze_path)
         context["validation_run_id"] = selection["validation_run_id"]
 
-    def integrity(info):
+    def integrity(info, rows):
         return (
             sha256_file(dataset / "manifest.json") == manifest_hash
             and sha256_file(dataset / f"{split}.jsonl")
@@ -340,6 +410,8 @@ def run_prepared_experiment(
             and info["code"] == git_state()
             and info["configuration"] == runtime_configuration()
             and info["libraries"] == library_versions()
+            and matches_case_rows(rows, cases[:limit])
+            and verified_result_identities(rows, configurations, fingerprints)
         )
 
     output = execute_run(

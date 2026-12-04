@@ -50,6 +50,7 @@ class ModelSelectionTests(unittest.TestCase):
                 self.assertEqual(old_metadata["model_id"], "old")
                 self.assertIs(old_model, keras_client.load_bundle()[0])
                 self.assertEqual(keras_client.load_bundle("new")[1]["model_id"], "new")
+                self.assertIs(old_model, keras_client.load_bundle("old")[0])
                 self.assertEqual(json.loads(pointer.read_text())["bundle"], "old")
                 pointer.write_text('{"bundle":"new"}', encoding="utf-8")
                 self.assertEqual(keras_client.load_bundle()[1]["model_id"], "new")

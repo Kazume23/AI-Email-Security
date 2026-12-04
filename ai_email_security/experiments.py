@@ -29,8 +29,12 @@ from .research_provenance import case_provenance, note_language
 
 
 def read_manifest(path):
+    return parse_manifest(path.read_text(encoding="utf-8"))
+
+
+def parse_manifest(text):
     cases, identifiers = [], set()
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         if not line.strip():
             continue
         case = json.loads(line)
@@ -424,7 +428,8 @@ def run_experiment(
     ):
         raise ValueError("Choose dataset kind, input profile and a positive limit")
     manifest = Path(manifest).resolve()
-    cases = read_manifest(manifest)
+    manifest_bytes = manifest.read_bytes()
+    cases = parse_manifest(manifest_bytes.decode("utf-8"))
     if configurations is None:
         names = resolve_engines(engines)
         has_qwen = "qwen" in names
@@ -459,7 +464,7 @@ def run_experiment(
         cases,
         dataset_kind,
         limit,
-        manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
         names=names,
         context=context,
         has_qwen=has_qwen,
@@ -478,8 +483,14 @@ def runtime_configuration():
             "input_reserve_tokens",
             "temperature",
         ),
-        "keras": ("bundle",),
-        "xgboost": ("bundle", "artifact_bytes", "vectorizer_bytes", "metadata_bytes"),
+        "keras": ("bundle", "cache_bundles"),
+        "xgboost": (
+            "bundle",
+            "cache_bundles",
+            "artifact_bytes",
+            "vectorizer_bytes",
+            "metadata_bytes",
+        ),
         "diagnostics": (
             "enabled",
             "save_logs",
@@ -634,7 +645,7 @@ def execute_run(
         )
         if verify_integrity is not None:
             try:
-                integrity = bool(verify_integrity(metadata))
+                integrity = bool(verify_integrity(metadata, rows))
             except Exception:
                 integrity = False
             metadata["integrity_consistent"] = integrity and (

@@ -3,7 +3,7 @@ import math
 import numpy as np
 from time import perf_counter
 from functools import lru_cache
-from .config import SETTINGS, project_path
+from .config import SETTINGS, model_cache_size, project_path
 from .artifacts import artifact_fingerprint, bundle_directory, sha256_file
 from .evaluation import text_classifier_analysis
 from .ollama_client import AnalysisError, EngineUnavailable
@@ -35,7 +35,7 @@ def load_bundle(bundle_id=None, *, expected_hash=None):
         ) from exc
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=model_cache_size("keras"))
 def _load_bundle(folder, identifier, fingerprint):
     import tensorflow as tf
     from .model_layers import MaskedConvPool, architecture_of

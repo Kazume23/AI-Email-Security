@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from ai_email_security.artifacts import sha256_file
+from ai_email_security.ollama_client import MODEL
 from ai_email_security.research_protocol import (
     freeze_comparison,
     run_prepared_experiment,
@@ -25,6 +26,11 @@ CONFIG = [
 ]
 CODE = {"commit": "test-commit", "branch": "keras", "dirty": False}
 SNAPSHOT = {"digest": "a" * 64, "version": "test"}
+
+
+def confirmed_qwen(mail, signals, *, diagnostics=None, technical=None):
+    diagnostics["response_model"] = MODEL
+    return VALID
 
 
 def fixture_dataset(root):
@@ -60,6 +66,43 @@ def fixture_dataset(root):
 
 
 class ResearchProtocolTests(unittest.TestCase):
+    def test_unconfirmed_model_identity_invalidates_a_prepared_run(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dataset, manifest, frames = fixture_dataset(root)
+            with (
+                patch("ai_email_security.experiments.project_path", return_value=root),
+                patch(
+                    "ai_email_security.research_protocol.approved_training_manifest",
+                    return_value=manifest,
+                ),
+                patch(
+                    "ai_email_security.research_protocol.load_training_split",
+                    side_effect=lambda folder, info, split: frames[split],
+                ),
+                patch("ai_email_security.experiments.git_state", return_value=CODE),
+                patch(
+                    "ai_email_security.research_protocol.git_state", return_value=CODE
+                ),
+                patch(
+                    "ai_email_security.experiments.ollama_snapshot",
+                    return_value=SNAPSHOT,
+                ),
+                patch(
+                    "ai_email_security.research_protocol.ollama_snapshot",
+                    return_value=SNAPSHOT,
+                ),
+                patch(
+                    "ai_email_security.analyzer.analyze_with_model", return_value=VALID
+                ),
+            ):
+                output = run_prepared_experiment(dataset, "validation", 2, CONFIG)
+                info = json.loads((output / "run.json").read_text(encoding="utf-8"))
+                self.assertEqual(info["status"], "invalidated")
+                self.assertFalse(info["integrity_consistent"])
+                with self.assertRaises(ValueError):
+                    freeze_comparison(output, dataset, CONFIG)
+
     def test_full_validation_freeze_and_single_final_evaluation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -87,7 +130,8 @@ class ResearchProtocolTests(unittest.TestCase):
                     return_value=SNAPSHOT,
                 ),
                 patch(
-                    "ai_email_security.analyzer.analyze_with_model", return_value=VALID
+                    "ai_email_security.analyzer.analyze_with_model",
+                    side_effect=confirmed_qwen,
                 ),
             ):
                 with self.assertRaises(ValueError):
@@ -163,7 +207,8 @@ class ResearchProtocolTests(unittest.TestCase):
                     return_value=SNAPSHOT,
                 ),
                 patch(
-                    "ai_email_security.analyzer.analyze_with_model", return_value=VALID
+                    "ai_email_security.analyzer.analyze_with_model",
+                    side_effect=confirmed_qwen,
                 ),
             ):
                 validation = run_prepared_experiment(dataset, "validation", 2, CONFIG)
