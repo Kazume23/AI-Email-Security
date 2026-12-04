@@ -9,6 +9,7 @@ import tensorflow as tf
 
 from ai_email_security import keras_diagnostics as diagnostic
 from ai_email_security.analyzer import analyze
+from ai_email_security.config import SETTINGS
 from ai_email_security.keras_client import analyze_with_keras
 from ai_email_security.model_layers import build_classifier
 from ai_email_security.ollama_client import AnalysisError
@@ -106,6 +107,7 @@ class DiagnosticsTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(diagnostic, "project_path", return_value=Path(folder)),
+            patch.dict(SETTINGS["diagnostics"], {"save_logs": True}),
             patch(
                 "ai_email_security.keras_client.load_bundle",
                 return_value=(model, metadata),
@@ -139,6 +141,34 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertNotIn("PRIVATE PATH", log)
             self.assertEqual(json.loads(log.splitlines()[-1])["status"], "error")
 
+    def test_analysis_logging_is_opt_in(self):
+        self.assertIs(SETTINGS["diagnostics"]["save_logs"], False)
+        model, metadata = bundle()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(diagnostic, "project_path", return_value=Path(folder)) as path,
+            patch(
+                "ai_email_security.keras_client.load_bundle",
+                return_value=(model, metadata),
+            ),
+        ):
+            result = analyze(
+                b"Subject: Meeting\n\nPrivate ordinary note.", engine="keras"
+            )
+            self.assertIn("diagnostics", result)
+            with patch(
+                "ai_email_security.keras_client.load_bundle",
+                side_effect=AnalysisError("private"),
+            ):
+                with self.assertRaises(AnalysisError):
+                    analyze(
+                        b"Subject: Meeting\n\nPrivate ordinary note.", engine="keras"
+                    )
+            with patch.object(diagnostic, "options", return_value={"enabled": True}):
+                diagnostic.write_log(diagnostic.new_record())
+            path.assert_not_called()
+            self.assertFalse(list(Path(folder).iterdir()))
+
     def test_limits_disabled_and_wrong_model(self):
         model, metadata = bundle()
         score = float(model(tf.constant(["Hello Friend. Pay now!"])).numpy().ravel()[0])
@@ -167,7 +197,11 @@ class DiagnosticsTests(unittest.TestCase):
             patch.object(
                 diagnostic,
                 "options",
-                return_value={"log_max_bytes": 100, "log_backups": 2},
+                return_value={
+                    "save_logs": True,
+                    "log_max_bytes": 100,
+                    "log_backups": 2,
+                },
             ),
         ):
             for _ in range(10):

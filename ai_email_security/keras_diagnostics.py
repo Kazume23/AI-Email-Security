@@ -28,7 +28,7 @@ def new_record():
 
 
 def write_log(record):
-    if not options().get("enabled", True) or not options().get("save_logs", True):
+    if not options().get("enabled", True) or options().get("save_logs") is not True:
         return
     try:
         with LOCK:

@@ -220,3 +220,11 @@ st.caption(
     "Załączników nie uruchamiamy ani nie skanujemy pod kątem malware, a linków nie odwiedzamy. "
     "Odporność na manipulowanie instrukcjami modelu nie jest gwarantowana."
 )
+if SETTINGS.get("diagnostics", {}).get("save_logs") is True:
+    st.caption(
+        "Włączono lokalny zapis technicznej diagnostyki Keras, bez treści wiadomości."
+    )
+else:
+    st.caption(
+        "Brak historii analiz na dysku. Raport pozostaje w bieżącej sesji, a zapis pliku wymaga świadomego pobrania."
+    )

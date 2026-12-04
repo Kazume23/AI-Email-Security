@@ -37,7 +37,7 @@ segment_limit = 12
 
 [diagnostics]
 enabled = true
-save_logs = true
+save_logs = false
 text_influence_enabled = true
 max_fragments = 30
 batch_size = 16

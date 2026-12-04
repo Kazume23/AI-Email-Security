@@ -24,6 +24,14 @@ kolejno. Raport `batch-v1` podaje status, czasy i osobne wyniki według kolejno�
 plików, także kiedy pojedynczy przypadek zostanie odrzucony. Szczegóły jednej
 wiadomości i zbiorcze wyniki JSON są dostępne bez ponownego analizowania pozostałych.
 
+Zwykła analiza nie prowadzi historii na dysku. Raport i przygotowana wiadomość
+pozostają w sesji aplikacji, są usuwane przy zmianie żądania, a eksport wymaga
+przycisku pobrania. Lokalny zapis technicznych logów Keras jest domyślnie wyłączony,
+można go świadomie włączyć ustawieniem `[diagnostics] save_logs = true` w config.toml.
+Nie usuwamy starszych logów użytkownika. Raporty jawnie uruchamianych eksperymentów
+pozostają oddzielnym, technicznym zapisem. Konfiguracja Streamlit i launcher
+ograniczają nasłuch do localhost i wyłączają telemetrię Streamlit.
+
 ## Architektura
 
 analyze(raw, engine=...) zachowuje dotychczasowy raport i wyjątki.
