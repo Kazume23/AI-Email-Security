@@ -136,7 +136,9 @@ pozostają częścią metod. Domyślny profil istniejących systemów nie zmieni
 
 Do porównania konkretnych artefaktów w jednym przebiegu (również wielu wersji
 Keras) służy `--config samples/research-config.json`. Ten plik jest demonstracyjnym
-przykładem konfiguracji historycznego A i obu profili Qwen. Po zweryfikowanym
+przykładem konfiguracji historycznego A, obu profili Qwen, warstwy z A oraz
+wariantu agentowego. Nie obejmuje nieistniejących jeszcze artefaktów B, C i XGBoost.
+Po zweryfikowanym
 treningu dopisz osobne pozycje `kind: standalone` dla B, C i XGBoost, wskazując
 rzeczywisty identyfikator artefaktu w `bundle_id`. Dla sieci tekstowych wymagany
 jest profil `subject_body`; dla Qwen można wskazać `subject_body` lub
@@ -146,6 +148,47 @@ i metrykach; zapisujemy także treści i hashe zaufanych instrukcji systemowych.
 W named konfiguracjach przygotowanie wiadomości jest wspólne, a tekstowa
 predykcja konkretnego artefaktu może zostać ponownie wykorzystana między
 profilami, ponieważ oba używają tego samego tekstu. Reguły pozostają osobne.
+
+Konfiguracja `kind: layered` przyjmuje mapę `bundles`: `{}` (bez klasyfikatorów),
+tylko Keras, tylko XGBoost albo oba. Qwen niezależny i końcowy są odrębnymi etapami.
+Profil `subject_body` nie przekazuje informacji technicznych, `existing_systems`
+udostępnia pełną dostępną reprezentację. `kind: multiagent` korzysta z trzech
+zdefiniowanych ról. W pojedynczym przypadku przygotowanie wejścia, identyczne
+predykcje klasyfikatorów oraz niezależny Qwen dla danego profilu są współdzielone.
+Czasy `component_seconds` są sumami rzeczywistych czasów składowych, które
+mogły być użyte więcej niż raz; `total_seconds` w przypadku mierzy rzeczywisty
+łączny przebieg wszystkich konfiguracji. Eksport zawiera statusy etapów, ich
+czasy i techniczne wyniki, bez treści, uzasadnień i fragmentów wiadomości.
+
+### Badanie zatwierdzonego korpusu
+
+Zatwierdzony przez mechanizm audytu katalog z manifest.json można wykorzystać
+bez tworzenia EML z tekstu (brak oryginalnych nagłówków pozostaje ograniczeniem,
+także w pełnym profilu). Jeżeli jest to dodatkowy profil, we wszystkich operacjach
+podaj ten sam `--profile`, np. real_bilingual.
+
+1. W konfiguracji compare_models.py uruchom walidację, wskazując rzeczywisty
+   katalog danych i wybrane artefakty:
+   `--dataset <katalog> --config <konfiguracja.json> --split validation --limit <liczba-walidacyjnych>`.
+2. Na podstawie pełnej walidacji wybierz konfiguracje (mogą pozostać słabe
+   modele odniesienia). Zamroź je:
+   `--dataset <katalog> --config <wybrane.json> --freeze-from <katalog-raportu-walidacji>`.
+3. Końcowy test wykonaj po zamrożeniu:
+   `--dataset <katalog> --config <wybrane.json> --split test --frozen <katalog-raportu-walidacji>/frozen.json --limit <liczba-testowych>`.
+   Odrębny zatwierdzony zbiór niezależny analogicznie z `--split independent`.
+
+Zamrożenie wymaga pełnej, integralnej walidacji, czystego niezmienionego kodu,
+tych samych ustawień, bibliotek, instrukcji, digestu Qwen, hashów danych i
+wybranych artefaktów. Każdy klasyfikator musi być obserwowany w udanej analizie
+walidacyjnej. Akceptujemy historyczny model A z audytem nakładania albo modele
+z tego samego zweryfikowanego podziału treningowego; inny korpus treningowy
+wymaga dodatkowej weryfikacji nakładania przed deklaracją niezależności.
+Przed odczytem końcowego podziału sprawdzamy zamrożenie i rezerwujemy pojedyncze
+wykonanie testu. Przerwania nie uprawniają do cichego powtórzenia tego samego testu.
+Minimalny próg jakości ustalono przed badaniem: obie klasy, pełne pokrycie
+i komplet wybranych etapów, koszt `FP + 4*FN` mniejszy niż obu naiwnych polityk.
+To próg pilotażu, a nie gwarancja produkcyjna; gorsze modele można raportować
+jako odniesienie, bez deklarowania ich jako akceptowalnych.
 
 Manifest zawiera po jednym obiekcie JSON na linię: id (unikalny tekst), path
 (ścieżka EML względem manifestu lub absolutna), label (0 legalny, 1 atak), opcjonalnie

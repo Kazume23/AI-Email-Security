@@ -19,6 +19,17 @@
       "kind": "standalone",
       "engine": "qwen",
       "input_profile": "existing_systems"
+    },
+    {
+      "id": "layered-keras-a-full",
+      "kind": "layered",
+      "input_profile": "existing_systems",
+      "bundles": {"keras": "20261113T092750Z-ba0ef567"}
+    },
+    {
+      "id": "agents",
+      "kind": "multiagent",
+      "input_profile": "existing_systems"
     }
   ]
 }

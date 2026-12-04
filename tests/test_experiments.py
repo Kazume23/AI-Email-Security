@@ -248,4 +248,138 @@ class ExperimentTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "samples" / "research-config.json"
         settings = read_configurations(path)
         self.assertEqual(settings[0]["id"], "keras-a")
-        self.assertEqual(len(settings), 3)
+        self.assertEqual(len(settings), 5)
+
+    def test_layered_and_agent_configurations_reuse_only_identical_inference(self):
+        fixed = [
+            {
+                "id": engine,
+                "kind": "standalone",
+                "engine": engine,
+                "input_profile": "subject_body",
+                "bundle_id": f"fixed-{engine}",
+            }
+            for engine in ("keras", "xgboost")
+        ]
+        fixed.extend(
+            [
+                {
+                    "id": "qwen-text",
+                    "kind": "standalone",
+                    "engine": "qwen",
+                    "input_profile": "subject_body",
+                },
+                {
+                    "id": "qwen-full",
+                    "kind": "standalone",
+                    "engine": "qwen",
+                    "input_profile": "existing_systems",
+                },
+            ]
+        )
+        for name, bundles, profile in (
+            ("no-classifiers", {}, "subject_body"),
+            ("keras-only", {"keras": "fixed-keras"}, "subject_body"),
+            ("xgb-only", {"xgboost": "fixed-xgboost"}, "subject_body"),
+            (
+                "both-text",
+                {"keras": "fixed-keras", "xgboost": "fixed-xgboost"},
+                "subject_body",
+            ),
+            (
+                "layered-full",
+                {"keras": "fixed-keras", "xgboost": "fixed-xgboost"},
+                "existing_systems",
+            ),
+        ):
+            fixed.append(
+                {
+                    "id": name,
+                    "kind": "layered",
+                    "input_profile": profile,
+                    "bundles": bundles,
+                }
+            )
+        fixed.append(
+            {"id": "agents", "kind": "multiagent", "input_profile": "existing_systems"}
+        )
+
+        def score(mail, bundle_id):
+            return VALID, {
+                "model": bundle_id,
+                "score": 0.6,
+                "thresholds": {"low": 0.3, "high": 0.8},
+            }
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "case.eml").write_bytes(
+                b"Subject: Meeting\nFrom: a@example.invalid\n\nPRIVATE-MARKER"
+            )
+            manifest = root / "manifest.jsonl"
+            manifest.write_text(
+                json.dumps({"id": "case", "path": "case.eml", "label": 0})
+            )
+            with (
+                patch("ai_email_security.experiments.project_path", return_value=root),
+                patch(
+                    "ai_email_security.experiments.ollama_snapshot",
+                    return_value={"version": "test", "digest": "a" * 64},
+                ),
+                patch(
+                    "ai_email_security.experiments.prepare_eml", wraps=prepare_eml
+                ) as prepare,
+                patch(
+                    "ai_email_security.keras_client.analyze_with_keras",
+                    side_effect=score,
+                ) as keras,
+                patch(
+                    "ai_email_security.xgboost_client.analyze_with_xgboost",
+                    side_effect=score,
+                ) as xgboost,
+                patch(
+                    "ai_email_security.analyzer.analyze_with_model",
+                    return_value={**VALID, "explanation": "PRIVATE-MARKER"},
+                ) as qwen,
+                patch(
+                    "ai_email_security.pipeline.call_model",
+                    return_value={**VALID, "explanation": "PRIVATE-MARKER"},
+                ) as roles,
+            ):
+                folder = run_experiment(
+                    manifest, "demonstration", 1, configurations=fixed
+                )
+            prepare.assert_called_once()
+            keras.assert_called_once()
+            xgboost.assert_called_once()
+            self.assertEqual(qwen.call_count, 2)
+            self.assertEqual(
+                [call.kwargs["role"] for call in roles.call_args_list],
+                ["final"] * 5 + ["social", "technical", "verifier"],
+            )
+            row = json.loads((folder / "cases.jsonl").read_text(encoding="utf-8"))
+            info = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                set(info["system_prompts"]["roles"]),
+                {"independent", "final", "social", "technical", "verifier"},
+            )
+            no_classifiers = row["results"]["no-classifiers"]
+            self.assertEqual(no_classifiers["excluded_stages"], ["keras", "xgboost"])
+            self.assertEqual(
+                set(row["results"]["layered-full"]["stages"]),
+                {"keras", "xgboost", "qwen"},
+            )
+            self.assertEqual(
+                set(row["results"]["agents"]["stages"]), {"social", "technical"}
+            )
+            for name in ("layered-full", "agents"):
+                item = row["results"][name]
+                self.assertIsNone(item["score"])
+                self.assertEqual(item["execution_status"], "completed")
+                self.assertGreaterEqual(
+                    item["component_seconds"], item["final_seconds"]
+                )
+            self.assertNotIn("PRIVATE-MARKER", json.dumps(row))
+            self.assertEqual(
+                set(info["output_hashes"]), {"cases.jsonl", "cases.csv", "summary.json"}
+            )

@@ -12,6 +12,7 @@ from time import perf_counter
 
 from . import __version__
 from .analyzer import ENGINES
+from .artifacts import sha256_file
 from .comparison import INPUT_PROFILES, compare, resolve_engines
 from .config import ROOT, SETTINGS, project_path
 from .eml_reader import InputError
@@ -23,7 +24,7 @@ from .experiment_configs import (
     validate_configurations,
 )
 from .ollama_client import DIAGNOSTIC_FIELDS, ollama_snapshot
-from .pipeline import prepare_eml
+from .pipeline import prepare_eml, prepare_text
 from .qwen_prompts import THREAT_CATEGORIES
 
 
@@ -338,17 +339,43 @@ def compare_case(case, base, input_profile, engines=None):
 
 
 def evaluate_configuration(session, config, label):
-    engine, profile = config["engine"], config["input_profile"]
-    item = session.independent(
-        engine, input_profile=profile, bundle_id=config["bundle_id"]
-    )
-    result = technical_result(item, label)
-    result["configuration_kind"] = config["kind"]
-    result["component_seconds"] = (
-        session.parsing_seconds
-        + (session.technical_seconds if profile == "existing_systems" else 0)
-        + item["seconds"]
-    )
+    kind, profile = config["kind"], config["input_profile"]
+    if kind == "standalone":
+        item = session.independent(
+            config["engine"], input_profile=profile, bundle_id=config["bundle_id"]
+        )
+        result = technical_result(item, label)
+        result["execution_status"] = (
+            "completed" if item["status"] == "success" else "incomplete"
+        )
+        result["component_seconds"] = (
+            session.parsing_seconds
+            + (session.technical_seconds if profile == "existing_systems" else 0)
+            + item["seconds"]
+        )
+    else:
+        if kind == "layered":
+            bundles = config["bundles"]
+            report = session.layered(
+                engines=(*bundles, "qwen"),
+                bundles=bundles,
+                include_technical=profile == "existing_systems",
+            )
+        else:
+            report = session.multiagent()
+        result = technical_result(report["final"], label)
+        result.update(
+            execution_status=report["status"],
+            component_seconds=report["component_seconds"],
+            stages={
+                name: technical_result(item, label)
+                for name, item in report["results"].items()
+            },
+            stage_issues=report["stage_issues"],
+            excluded_stages=report["excluded_stages"],
+            final_seconds=report["final_seconds"],
+        )
+    result["configuration_kind"] = kind
     return result
 
 
@@ -369,11 +396,51 @@ def configured_case(case, base, configurations):
             },
         )
         return row
+    except Exception as exc:
+        return preparation_failure(row, configurations, exc)
+    return evaluate_prepared_case(row, session, configurations, started)
+
+
+def configured_text_case(case, configurations):
+    row = case_row(case)
+    started = perf_counter()
+    try:
+        text = case["text"]
+        row["input_sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        session = prepare_text("", text)
+    except InputError as exc:
+        row.update(
+            input_error=type(exc).__name__,
+            agreement=None,
+            results={
+                config["id"]: rejected_result(config["engine"])
+                for config in configurations
+            },
+        )
+        return row
+    except Exception as exc:
+        return preparation_failure(row, configurations, exc)
+    return evaluate_prepared_case(row, session, configurations, started)
+
+
+def preparation_failure(row, configurations, exc):
+    row.update(
+        preparation_error=type(exc).__name__,
+        agreement=None,
+        results={
+            config["id"]: rejected_result(config["engine"], "preparation_error")
+            for config in configurations
+        },
+    )
+    return row
+
+
+def evaluate_prepared_case(row, session, configurations, started):
     results = {}
     for config in configurations:
         try:
             results[config["id"]] = evaluate_configuration(
-                session, config, case["label"]
+                session, config, row["label"]
             )
         except Exception as exc:
             results[config["id"]] = rejected_result(
@@ -542,6 +609,8 @@ def execute_run(
     context,
     has_qwen,
     compare_one,
+    verify_integrity=None,
+    expected_ollama=None,
 ):
     selected = cases[:limit]
     run_id = (
@@ -584,6 +653,7 @@ def execute_run(
         "engine",
         "model",
         "status",
+        "execution_status",
         "verdict",
         "score",
         "seconds",
@@ -592,6 +662,12 @@ def execute_run(
         "error_code",
     ]
     try:
+        if (
+            expected_ollama is not None
+            and consistent_snapshot(expected_ollama, metadata["ollama_start"])
+            is not True
+        ):
+            raise ValueError("Ollama digest or version changed before the frozen run")
         with (
             (folder / "cases.jsonl").open("x", encoding="utf-8") as stream,
             (folder / "cases.csv").open("x", newline="", encoding="utf-8") as table,
@@ -613,18 +689,39 @@ def execute_run(
         metadata["ollama_snapshot_consistent"] = consistent_snapshot(
             metadata["ollama_start"], metadata["ollama_end"]
         )
-        metadata["status"] = "completed"
+        if verify_integrity is not None:
+            try:
+                integrity = bool(verify_integrity(metadata))
+            except Exception:
+                integrity = False
+            metadata["integrity_consistent"] = integrity and (
+                not has_qwen or metadata["ollama_snapshot_consistent"] is True
+            )
+        metadata["status"] = (
+            "invalidated"
+            if metadata.get("integrity_consistent") is False
+            else "completed"
+        )
     finally:
-        if metadata["status"] != "completed":
+        if metadata["status"] == "running":
             metadata["status"] = "interrupted"
         (folder / "summary.json").write_text(
             json.dumps(
-                {"dataset_kind": dataset_kind, **summarize(rows, names=names)},
+                {
+                    "dataset_kind": dataset_kind,
+                    "run_status": metadata["status"],
+                    **summarize(rows, names=names),
+                },
                 indent=2,
                 allow_nan=False,
             ),
             encoding="utf-8",
         )
+        metadata["output_hashes"] = {
+            filename: sha256_file(folder / filename)
+            for filename in ("cases.jsonl", "cases.csv", "summary.json")
+            if (folder / filename).is_file()
+        }
         run_path.write_text(
             json.dumps(metadata, indent=2, allow_nan=False), encoding="utf-8"
         )
