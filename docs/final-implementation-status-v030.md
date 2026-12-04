@@ -114,13 +114,21 @@ Testy granic prompt injection sprawdzają separację niezaufanych danych,
 a nie gwarancję odporności LLM.
 
 GitHub Actions: workflow [Python checks](https://github.com/Kazume23/AI-Email-Security/actions/workflows/tests.yml)
-jest aktywny. Publiczne API potwierdziło sukces m.in.
-[47237152661](https://github.com/Kazume23/AI-Email-Security/actions/runs/47237152661)
-dla 646d48e oraz wcześniejszych przebiegów. Przy sprawdzeniu 4 grudnia przebieg
+jest aktywny. Potwierdzono sukces
 [47241335691](https://github.com/Kazume23/AI-Email-Security/actions/runs/47241335691)
-dla eecef6e był w toku. Dla a739361 nie było jeszcze widocznego uruchomienia
-ani check-run w tym odczycie API; nie deklarujemy zielonej kontroli najnowszego
-commita na obu systemach. Konfiguracja CI obejmuje już Windows i Linux.
+dla eecef6e oraz wcześniejszych przebiegów. Pierwsze uruchomienie macierzy
+[47242784758](https://github.com/Kazume23/AI-Email-Security/actions/runs/47242784758)
+dla a739361 zakończyło się sukcesem Linux i błędem odczytu artefaktu XGBoost
+na Windows: skrócona ścieżka katalogu tymczasowego nie była sprowadzana do
+tej samej postaci co ścieżka pliku. Znormalizowano obie ścieżki bez zmiany
+ograniczeń plików, dodano regresję z równoważną niekanoniczną ścieżką i
+zaktualizowano checkout/setup-python do v6 (Node 24) w ef581be.
+Po poprawce pełny lokalny zestaw: 133/133 poprawne w 32,368 s;
+globalny Ruff poprawny. Ponowne sprawdzenie CI na obu platformach:
+[47243797719](https://github.com/Kazume23/AI-Email-Security/actions/runs/47243797719),
+zakończone sukcesem dla ef581be. Potwierdzono z logów 133/133 testów na
+Windows (42,024 s) i 133/133 na Ubuntu (30,814 s), a także udaną
+instalację zależności, pip check oraz oba sprawdzenia Ruff na obu systemach.
 
 ## Uruchamianie w PyCharm
 
@@ -176,7 +184,8 @@ commita na obu systemach. Konfiguracja CI obejmuje już Windows i Linux.
 | Qwen i warstwy | a3a7111 kategorie, d1d0bee przebieg, 8d82624 decyzja, 2f77407 częściowe błędy, c3b5f85 role, 8c8740b testy |
 | Aplikacja | 2b99e16 tryby, 15bad24 postęp, ecb09c9 pakiet i eksport, 646d48e prywatność |
 | Badania i wykresy | e7af354 konfiguracje, c69895d warstwy i zamrożenie, a5e8ed5 metryki, 23deff8 wykresy, eecef6e widok badań |
-| Bezpieczeństwo i regresja | 30a8d7a niezaufane dane, 002499e limity i prywatność, b6bcb63 pełne przebiegi, a739361 CI, 86d45e9 ograniczenie generatora |
+| Bezpieczeństwo i regresja | 30a8d7a niezaufane dane, 002499e limity i prywatność, b6bcb63 pełne przebiegi, a739361 CI, 86d45e9 ograniczenie generatora, ef581be normalizacja ścieżek Windows |
+| Raport | 561b276 stan wdrożenia i ograniczenia; kolejna zmiana dokumentacyjna zapisuje wynik weryfikacji CI |
 
 Każda powyższa zmiana otrzymała oddzielny sprawdzony commit. README nadal
 ma 0 bajtów. Wykorzystano dodatkowe biblioteki offline do języka i domen,
