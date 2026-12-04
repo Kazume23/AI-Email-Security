@@ -148,3 +148,20 @@ korpus spamu, scamów i phishingu, nie zatwierdzoną próbę również legalnej
 poczty. Nie pobierano tych danych ani załączników. Nie znaleziono nowego
 zakwalifikowanego korpusu EN/PL; wcześniejsze minima, kontrola rodzin i
 warunki doboru nie zostały zmienione.
+
+## Uzupełniająca weryfikacja źródeł z opisem pochodzenia
+
+| Źródło | Wynik przeglądu dokumentacji pierwotnej |
+| --- | --- |
+| [Tóth i in., PhishFuzzer](https://arxiv.org/abs/2511.21448) | 3300 wiadomości bazowych, 19800 syntetycznych wariantów z identyfikatorem rodziny; nowo zebrana i zanonimizowana poczta to 100 przykładów phishingu (łącznie z symulacjami), 100 spamu i 100 legalnych. Pozostałe 3000 pochodzi z wcześniejszych kolekcji. Wersja zbioru jest udostępniona na [CC BY-NC 4.0](https://github.com/DataPhish/PhishFuzzer/blob/main/LICENSE), z zachowaniem warunków źródeł trzecich. Nowa część nie zapewnia 100 grup rzeczywistych ataków w teście niezależnym; warianty sztuczne nie zwiększają liczby niezależnych wiadomości bazowych. Ponadto znaczenie wcześniejszych etykiet wymaga ponownego potwierdzenia. |
+| [NEST-Phish](https://arxiv.org/abs/2609.04474) | Ostateczny zestaw obejmuje 146 syntetycznych wiadomości obu klas. Nie spełnia nawet minimów liczebności pojedynczego podziału badawczego. |
+| [IWSPA-AP, oryginalny opis organizatorów](https://ceur-ws.org/Vol-2124/invited_paper_1.pdf) | W pierwszej wersji legalną pocztę połączono m.in. z archiwów wycieków i kolekcji historycznych, a pozytywną klasę z poczty instytucjonalnej, Nazario i symulacji. Nie ustalono legalnie dostępnego, rozłącznego podzbioru obu klas z potwierdzonymi etykietami. Nie pozyskujemy archiwów wycieków. |
+| [ChatSpamDetector, opis danych](https://arxiv.org/abs/2402.18093) | Autorzy wykorzystali 1010 wiadomości phishingowych z jednego źródła oraz 1000 legalnych z odrębnego korpusu. Nie jest to pierwotna kolekcja obu klas; podział nie rozwiązuje zależności źródło–etykieta. |
+
+To weryfikacja deklaracji wydawców, nie audyt zawartości nowych plików. Nie
+pobierano wiadomości ani nie uruchamiano generatorów. PhishFuzzer może być
+kandydatem do osobnego badania syntetycznego po potwierdzeniu etykiet bazowych,
+języka, praw do poszczególnych źródeł i rozłączności rodzin, ale nie zastępuje
+rzeczywistej próby EN/PL. Warunkiem dalszego właściwego treningu pozostaje
+uzyskanie zweryfikowanego korpusu obu klas i niezależnej próby zgodnie z
+protokołem. Nie aktywowano żadnego nowego modelu.
