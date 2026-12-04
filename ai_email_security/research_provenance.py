@@ -25,6 +25,9 @@ GENERATION_METHODS = {
     "rule_based": "non_ai_synthetic",
     "manual": "non_ai_synthetic",
 }
+QWEN_LABEL = re.compile(
+    r"(?<![a-z0-9])qwen(?:[0-9][a-z0-9.]*)?(?=$|[^a-z0-9])", re.IGNORECASE
+)
 
 
 def public_label(value, *, required=False):
@@ -74,6 +77,11 @@ def case_provenance(case, *, approved=False):
         **fields,
         "data_origin": origin,
         "ai_generation": generation_group(origin, fields["generation_method"]),
+        "qwen_generator_reported": any(
+            QWEN_LABEL.search(label) is not None
+            for label in (fields["generator"], fields["generation_method"])
+            if label
+        ),
         "provenance_status": "approved_corpus" if approved else "operator_declared",
         "language_declared": language,
         "language_detected": None,

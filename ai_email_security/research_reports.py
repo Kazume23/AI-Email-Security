@@ -149,6 +149,9 @@ def scope_note(report):
         scope += " Starszy raport bez sum kontrolnych."
     if run.get("status") != "completed":
         scope += f" Stan przebiegu: {run.get('status') or 'nieznany'}."
+    count = report["summary"].get("reported_qwen_generator_count", 0)
+    if count:
+        scope += f" Zadeklarowano generator z rodziny Qwen dla {count} przypadków; nie jest to niezależna ocena Qwen."
     return scope
 
 

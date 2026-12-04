@@ -32,6 +32,9 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(row["language_basis"], "declared")
         self.assertEqual(row["ai_generation"], "ai_generated")
         self.assertEqual(row["provenance_status"], "operator_declared")
+        generated = case_provenance({**case, "generator": "Qwen3:4b"})
+        self.assertTrue(generated["qwen_generator_reported"])
+        self.assertFalse(row["qwen_generator_reported"])
         unknown = case_provenance({"id": "unknown", "label": 0})
         note_language(unknown, {"code": "en", "status": "estimated"})
         self.assertEqual(unknown["language_basis"], "detected")
@@ -110,6 +113,7 @@ class ExperimentTests(unittest.TestCase):
                     "language": language,
                     "data_origin": origin,
                     "ai_generation": generation,
+                    "qwen_generator_reported": index == 1,
                     "source": "fixture",
                     "category": "fixture",
                     "input_error": "input_error" if index == 5 else None,
@@ -117,6 +121,8 @@ class ExperimentTests(unittest.TestCase):
                 }
             )
         result = summarize(rows)
+        self.assertEqual(result["reported_qwen_generator_count"], 1)
+        self.assertTrue(result["limitations"])
         keras, qwen = result["engines"]["keras"], result["engines"]["qwen"]
         self.assertEqual(keras["accuracy"], 0.5)
         self.assertEqual(keras["fnr"], 0.5)

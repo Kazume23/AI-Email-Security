@@ -238,6 +238,9 @@ def summary_core(rows, names):
     return {
         "count": len(rows),
         "classes": class_counts(row["label"] for row in rows),
+        "reported_qwen_generator_count": sum(
+            row.get("qwen_generator_reported") is True for row in rows
+        ),
         "engines": metrics,
         "agreement_count": agreements,
         "agreement_denominator": denominator,
@@ -260,12 +263,18 @@ def summarize(rows, engines=None, *, names=None):
     if not names or len(set(names)) != len(names):
         raise ValueError("Invalid experiment result names")
     overall = summary_core(rows, names)
+    limitations = []
+    if overall["reported_qwen_generator_count"]:
+        limitations.append(
+            "Część przykładów ma zadeklarowanego generatora z rodziny Qwen. Ocena Qwen na tych danych nie jest niezależnym porównaniem generacji i wykrywania; dokładna zależność modeli nie została zweryfikowana."
+        )
     groups = {key: defaultdict(list) for key in STRATA}
     for row in rows:
         for key in STRATA:
             groups[key][row.get(key) or "unknown"].append(row)
     return {
         **overall,
+        "limitations": limitations,
         "language_basis_counts": dict(
             Counter(row.get("language_basis", "unknown") for row in rows)
         ),

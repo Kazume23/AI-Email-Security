@@ -602,6 +602,7 @@ def execute_run(
         "ai_generation",
         "generation_method",
         "generator",
+        "qwen_generator_reported",
         "provenance_status",
         "configuration",
         "engine",

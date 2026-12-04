@@ -213,6 +213,9 @@ Nie wnioskujemy o pochodzeniu AI z samej wiadomości. Wykryty język zapisujemy
 osobno od deklarowanego, z podstawą przypisania grupy. Identyfikatory są
 krótkimi publicznymi etykietami; nie umieszczaj w nich
 adresów ani prywatnej treści. Walidacja manifestu następuje przed analizami.
+Jeśli w polu generator lub generation_method zadeklarowano generator z rodziny
+Qwen, raport i wykresy pokazują liczebność takich przypadków i ograniczenie
+niezależności porównania generacji z wykrywaniem przez Qwen.
 
 reports/experiments/<czas-id>/ zawiera run.json, cases.jsonl, cases.csv i summary.json.
 Każdy przypadek jest zapisywany od razu. Przy obsłużonym przerwaniu zapisujemy
