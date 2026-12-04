@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from time import perf_counter
 
 from . import __version__
 from .analyzer import ENGINES
@@ -15,7 +16,14 @@ from .comparison import INPUT_PROFILES, compare, resolve_engines
 from .config import ROOT, SETTINGS, project_path
 from .eml_reader import InputError
 from .evaluation import binary_metrics, ratio
+from .experiment_configs import (
+    configuration_metadata,
+    prompt_records,
+    uses_qwen,
+    validate_configurations,
+)
 from .ollama_client import DIAGNOSTIC_FIELDS, ollama_snapshot
+from .pipeline import prepare_eml
 from .qwen_prompts import THREAT_CATEGORIES
 
 
@@ -51,8 +59,10 @@ def engine_summary(rows, name):
     }
 
 
-def summarize(rows, engines=None):
-    engines = resolve_engines(engines)
+def summarize(rows, engines=None, *, names=None):
+    engines = resolve_engines(engines) if names is None else tuple(names)
+    if not engines or len(set(engines)) != len(engines):
+        raise ValueError("Invalid experiment result names")
     shared = [
         row
         for row in rows
@@ -132,6 +142,7 @@ def technical_result(item, label):
             "thresholds",
             "seconds",
             "truncation",
+            "role",
         )
     }
     error = item.get("error") or {}
@@ -273,19 +284,39 @@ def library_versions():
     return versions
 
 
-def compare_case(case, base, input_profile, engines=None):
-    engines = resolve_engines(engines)
+def case_row(case):
     row = {key: case.get(key) for key in ("id", "label", "source", "category")}
     row.update(
         input_sha256=None, input_error=None, parsing_seconds=None, total_seconds=None
     )
+    return row
+
+
+def eml_bytes(case, base):
+    maximum = SETTINGS["limits"]["file_bytes"]
+    with (base / case["path"]).open("rb") as stream:
+        raw = stream.read(maximum + 1)
+    if len(raw) > maximum:
+        raise InputError("File exceeds the analysis limit")
+    return raw
+
+
+def rejected_result(engine, code="input_error"):
+    return {
+        "engine": engine,
+        "status": "error",
+        "verdict": None,
+        "seconds": None,
+        "correct": None,
+        "error_code": code,
+    }
+
+
+def compare_case(case, base, input_profile, engines=None):
+    engines = resolve_engines(engines)
+    row = case_row(case)
     try:
-        path = base / case["path"]
-        maximum = SETTINGS["limits"]["file_bytes"]
-        with path.open("rb") as stream:
-            raw = stream.read(maximum + 1)
-        if len(raw) > maximum:
-            raise InputError("File exceeds the analysis limit")
+        raw = eml_bytes(case, base)
         row["input_sha256"] = hashlib.sha256(raw).hexdigest()
         report = compare(raw, input_profile=input_profile, engines=engines)
         row.update(
@@ -301,22 +332,72 @@ def compare_case(case, base, input_profile, engines=None):
         row.update(
             input_error=type(exc).__name__,
             agreement=None,
-            results={
-                name: {
-                    "engine": name,
-                    "status": "error",
-                    "verdict": None,
-                    "seconds": None,
-                    "correct": None,
-                    "error_code": "input_error",
-                }
-                for name in engines
-            },
+            results={name: rejected_result(name) for name in engines},
         )
     return row
 
 
+def evaluate_configuration(session, config, label):
+    engine, profile = config["engine"], config["input_profile"]
+    item = session.independent(
+        engine, input_profile=profile, bundle_id=config["bundle_id"]
+    )
+    result = technical_result(item, label)
+    result["configuration_kind"] = config["kind"]
+    result["component_seconds"] = (
+        session.parsing_seconds
+        + (session.technical_seconds if profile == "existing_systems" else 0)
+        + item["seconds"]
+    )
+    return result
+
+
+def configured_case(case, base, configurations):
+    row = case_row(case)
+    started = perf_counter()
+    try:
+        raw = eml_bytes(case, base)
+        row["input_sha256"] = hashlib.sha256(raw).hexdigest()
+        session = prepare_eml(raw)
+    except (OSError, InputError) as exc:
+        row.update(
+            input_error=type(exc).__name__,
+            agreement=None,
+            results={
+                config["id"]: rejected_result(config["engine"])
+                for config in configurations
+            },
+        )
+        return row
+    results = {}
+    for config in configurations:
+        try:
+            results[config["id"]] = evaluate_configuration(
+                session, config, case["label"]
+            )
+        except Exception as exc:
+            results[config["id"]] = rejected_result(
+                config["engine"], type(exc).__name__
+            )
+    successful = [
+        item["verdict"] for item in results.values() if item["status"] == "success"
+    ]
+    row.update(
+        input_kind=session.mail.get("input_kind"),
+        parsing_seconds=session.parsing_seconds,
+        technical_seconds=session.technical_seconds,
+        total_seconds=perf_counter() - started,
+        agreement=len(set(successful)) == 1
+        if len(successful) == len(results) and len(results) > 1
+        else None,
+        results=results,
+    )
+    return row
+
+
 def consistent_snapshot(before, after):
+    if before is None or after is None:
+        return None
     if not before.get("digest") or not after.get("digest"):
         return None
     if before["digest"] != after["digest"]:
@@ -327,18 +408,141 @@ def consistent_snapshot(before, after):
 
 
 def run_experiment(
-    manifest, dataset_kind, limit=10, *, input_profile="existing_systems", engines=None
+    manifest,
+    dataset_kind,
+    limit=10,
+    *,
+    input_profile="existing_systems",
+    engines=None,
+    configurations=None,
 ):
     if (
-        dataset_kind not in ("demonstration", "independent")
+        dataset_kind not in ("demonstration", "development", "independent")
         or type(limit) is not int
         or limit < 1
         or input_profile not in INPUT_PROFILES
     ):
         raise ValueError("Choose dataset kind, input profile and a positive limit")
-    engines = resolve_engines(engines)
     manifest = Path(manifest).resolve()
     cases = read_manifest(manifest)
+    if configurations is None:
+        names = resolve_engines(engines)
+        has_qwen = "qwen" in names
+        context = {
+            "engine_order": list(names),
+            "input_profiles": {
+                name: "subject_body"
+                if input_profile == "subject_body"
+                else ENGINES[name]["input"]
+                for name in names
+            },
+            "comparison_scope": "shared_subject_body"
+            if input_profile == "subject_body"
+            else "existing_systems_different_inputs",
+            "system_prompts": prompt_records(("independent",)) if has_qwen else None,
+        }
+
+        def compare_one(case):
+            return compare_case(case, manifest.parent, input_profile, names)
+    else:
+        if engines is not None or input_profile != "existing_systems":
+            raise ValueError("Named and legacy configurations cannot be combined")
+        configurations = validate_configurations(configurations)
+        context = configuration_metadata(configurations)
+        names = tuple(context["configuration_order"])
+        has_qwen = uses_qwen(configurations)
+
+        def compare_one(case):
+            return configured_case(case, manifest.parent, configurations)
+
+    return execute_run(
+        cases,
+        dataset_kind,
+        limit,
+        manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        names=names,
+        context=context,
+        has_qwen=has_qwen,
+        compare_one=compare_one,
+    )
+
+
+def runtime_configuration():
+    fields = {
+        "ollama": (
+            "model",
+            "timeout",
+            "metadata_timeout",
+            "context",
+            "output_tokens",
+            "input_reserve_tokens",
+            "temperature",
+        ),
+        "keras": ("bundle",),
+        "xgboost": ("bundle", "artifact_bytes", "vectorizer_bytes", "metadata_bytes"),
+        "diagnostics": (
+            "enabled",
+            "save_logs",
+            "text_influence_enabled",
+            "max_fragments",
+            "batch_size",
+        ),
+        "limits": (
+            "file_bytes",
+            "batch_files",
+            "batch_bytes",
+            "mime_parts",
+            "mime_depth",
+            "text_chars",
+            "response_bytes",
+        ),
+        "language": (
+            "minimum_words",
+            "minimum_letters",
+            "minimum_confidence",
+            "segment_limit",
+        ),
+        "urls": ("max_links", "long_chars", "encoded_segments", "query_fields"),
+        "attachments": (
+            "max_count",
+            "signature_bytes",
+            "extract_max_files",
+            "extract_file_bytes",
+            "extract_chars",
+            "extract_total_chars",
+            "extract_timeout_seconds",
+            "worker_memory_bytes",
+            "pdf_max_pages",
+            "pdf_stream_bytes",
+            "pdf_object_limit",
+            "pdf_tree_depth",
+            "zip_max_entries",
+            "zip_uncompressed_bytes",
+            "zip_max_ratio",
+            "xml_bytes",
+            "xml_depth",
+        ),
+    }
+    return {name: pick(SETTINGS.get(name, {}), keys) for name, keys in fields.items()}
+
+
+def csv_cell(value):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def execute_run(
+    cases,
+    dataset_kind,
+    limit,
+    *,
+    manifest_sha256,
+    names,
+    context,
+    has_qwen,
+    compare_one,
+):
     selected = cases[:limit]
     run_id = (
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -355,38 +559,18 @@ def run_experiment(
             "keras_training_overlap": "not_verified",
             "qwen_pretraining_overlap": "unknown",
         },
-        "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+        "manifest_sha256": manifest_sha256,
         "manifest_count": len(cases),
         "requested_limit": limit,
         "selected_count": len(selected),
         "selected_ids": [case["id"] for case in selected],
         "code_version": __version__,
         "code": git_state(),
-        "configuration": {
-            key: SETTINGS[key]
-            for key in (
-                "ollama",
-                "keras",
-                "xgboost",
-                "diagnostics",
-                "limits",
-                "language",
-            )
-            if key in SETTINGS
-        },
+        "configuration": runtime_configuration(),
         "libraries": library_versions(),
-        "ollama_start": ollama_snapshot(),
-        "engine_order": list(engines),
-        "input_profiles": {
-            name: "subject_body"
-            if input_profile == "subject_body"
-            else ENGINES[name]["input"]
-            for name in engines
-        },
+        "ollama_start": ollama_snapshot() if has_qwen else None,
         "status": "running",
-        "comparison_scope": "shared_subject_body"
-        if input_profile == "subject_body"
-        else "existing_systems_different_inputs",
+        **context,
     }
     run_path = folder / "run.json"
     run_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
@@ -396,12 +580,14 @@ def run_experiment(
         "label",
         "source",
         "category",
+        "configuration",
         "engine",
         "model",
         "status",
         "verdict",
         "score",
         "seconds",
+        "component_seconds",
         "correct",
         "error_code",
     ]
@@ -413,17 +599,17 @@ def run_experiment(
             writer = csv.DictWriter(table, fieldnames=fields)
             writer.writeheader()
             for case in selected:
-                row = compare_case(case, manifest.parent, input_profile, engines)
+                row = compare_one(case)
                 stream.write(
                     json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
                 )
                 stream.flush()
                 for name, item in row["results"].items():
-                    values = {**row, **item, "engine": name}
-                    writer.writerow({key: values.get(key) for key in fields})
+                    values = {**row, **item, "configuration": name}
+                    writer.writerow({key: csv_cell(values.get(key)) for key in fields})
                 table.flush()
                 rows.append(row)
-        metadata["ollama_end"] = ollama_snapshot()
+        metadata["ollama_end"] = ollama_snapshot() if has_qwen else None
         metadata["ollama_snapshot_consistent"] = consistent_snapshot(
             metadata["ollama_start"], metadata["ollama_end"]
         )
@@ -433,7 +619,7 @@ def run_experiment(
             metadata["status"] = "interrupted"
         (folder / "summary.json").write_text(
             json.dumps(
-                {"dataset_kind": dataset_kind, **summarize(rows, engines)},
+                {"dataset_kind": dataset_kind, **summarize(rows, names=names)},
                 indent=2,
                 allow_nan=False,
             ),

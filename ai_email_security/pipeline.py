@@ -36,7 +36,12 @@ class AnalysisSession:
         if engine not in ENGINES or input_profile not in INPUT_PROFILES:
             raise ValueError("Invalid analysis configuration")
         validate_bundle_selection(engine, bundle_id)
-        key = (engine, input_profile, bundle_id)
+        inference_profile = (
+            "subject_body"
+            if ENGINES[engine]["input"] == "subject_body"
+            else input_profile
+        )
+        key = (engine, inference_profile, bundle_id)
         if key not in self._independent:
             self._independent[key] = run_engine(
                 self.mail,

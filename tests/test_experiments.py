@@ -5,6 +5,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ai_email_security.experiments import read_manifest, run_experiment, summarize
+from ai_email_security.experiment_configs import (
+    read_configurations,
+    validate_configurations,
+)
+from ai_email_security.pipeline import prepare_eml
 from ai_email_security.comparison import compare
 from tests.test_demo import VALID
 
@@ -123,3 +128,124 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(report["engines"]["keras"]["engine_errors"], 0)
             self.assertIsNone(report["engines"]["keras"]["fpr"])
             self.assertEqual(report["shared_successful"]["count"], 0)
+
+    def test_named_configurations_use_fixed_bundles_and_one_input_preparation(self):
+        def artifact(engine, name, bundle_id):
+            return {
+                "id": name,
+                "kind": "standalone",
+                "engine": engine,
+                "input_profile": "subject_body",
+                "bundle_id": bundle_id,
+            }
+
+        def score(mail, bundle_id):
+            return VALID, {
+                "model": bundle_id,
+                "score": 0.6,
+                "thresholds": {"low": 0.3, "high": 0.8},
+            }
+
+        configs = [
+            artifact("keras", "keras-a", "historical"),
+            artifact("keras", "keras-b", "trained-average"),
+            artifact("keras", "keras-c", "trained-conv"),
+            artifact("xgboost", "xgb", "trained-xgb"),
+            {
+                "id": "qwen-text",
+                "kind": "standalone",
+                "engine": "qwen",
+                "input_profile": "subject_body",
+            },
+            {
+                "id": "qwen-full",
+                "kind": "standalone",
+                "engine": "qwen",
+                "input_profile": "existing_systems",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "case.eml").write_bytes(
+                b"Subject: Meeting\nFrom: a@example.invalid\n\nPRIVATE-MARKER"
+            )
+            manifest = root / "manifest.jsonl"
+            manifest.write_text(
+                json.dumps({"id": "case", "path": "case.eml", "label": 0})
+            )
+            with (
+                patch("ai_email_security.experiments.project_path", return_value=root),
+                patch(
+                    "ai_email_security.experiments.ollama_snapshot",
+                    return_value={"version": "test", "digest": "a" * 64},
+                ),
+                patch(
+                    "ai_email_security.experiments.prepare_eml", wraps=prepare_eml
+                ) as prepare,
+                patch(
+                    "ai_email_security.keras_client.analyze_with_keras",
+                    side_effect=score,
+                ) as keras,
+                patch(
+                    "ai_email_security.xgboost_client.analyze_with_xgboost",
+                    side_effect=score,
+                ) as xgboost,
+                patch(
+                    "ai_email_security.analyzer.analyze_with_model",
+                    return_value={**VALID, "explanation": "PRIVATE-MARKER"},
+                ) as qwen,
+            ):
+                folder = run_experiment(manifest, "development", configurations=configs)
+            prepare.assert_called_once()
+            self.assertEqual(
+                [call.args[1] for call in keras.call_args_list],
+                ["historical", "trained-average", "trained-conv"],
+            )
+            xgboost.assert_called_once()
+            self.assertEqual(qwen.call_count, 2)
+            self.assertEqual(set(qwen.call_args_list[0].args[0]), {"headers", "text"})
+            self.assertIn("technical", qwen.call_args_list[1].kwargs)
+            info = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+            row = json.loads((folder / "cases.jsonl").read_text(encoding="utf-8"))
+            summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                info["configuration_order"], [item["id"] for item in configs]
+            )
+            self.assertEqual(set(summary["engines"]), set(info["configuration_order"]))
+            self.assertEqual(row["results"]["keras-c"]["model"], "trained-conv")
+            self.assertIsNone(row["results"]["qwen-full"]["score"])
+            self.assertGreaterEqual(
+                row["results"]["qwen-text"]["component_seconds"],
+                row["results"]["qwen-text"]["seconds"],
+            )
+            self.assertIn("independent", info["system_prompts"]["roles"])
+            for path in folder.iterdir():
+                self.assertNotIn("PRIVATE-MARKER", path.read_text(encoding="utf-8"))
+            self.assertIn(
+                "configuration,engine",
+                (folder / "cases.csv").read_text(encoding="utf-8"),
+            )
+
+    def test_configuration_validation_and_example(self):
+        chosen = {
+            "id": "fixed",
+            "kind": "standalone",
+            "engine": "keras",
+            "input_profile": "subject_body",
+            "bundle_id": "artifact",
+        }
+        self.assertEqual(validate_configurations([chosen]), [chosen])
+        for invalid in (
+            [],
+            [{**chosen, "bundle_id": "current"}],
+            [{**chosen, "input_profile": "existing_systems"}],
+            [{**chosen, "engine": "qwen"}],
+            [chosen, {**chosen, "id": "duplicate"}],
+            [chosen, {**chosen, "bundle_id": "another"}],
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_configurations(invalid)
+        path = Path(__file__).resolve().parents[1] / "samples" / "research-config.json"
+        settings = read_configurations(path)
+        self.assertEqual(settings[0]["id"], "keras-a")
+        self.assertEqual(len(settings), 3)

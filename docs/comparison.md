@@ -134,6 +134,19 @@ kontrolowany eksperyment: oba modele dostają temat i treść, bez nagłówków
 technicznych i sygnałów reguł. Różne tokenizery i instrukcja systemowa nadal
 pozostają częścią metod. Domyślny profil istniejących systemów nie zmienił się.
 
+Do porównania konkretnych artefaktów w jednym przebiegu (również wielu wersji
+Keras) służy `--config samples/research-config.json`. Ten plik jest demonstracyjnym
+przykładem konfiguracji historycznego A i obu profili Qwen. Po zweryfikowanym
+treningu dopisz osobne pozycje `kind: standalone` dla B, C i XGBoost, wskazując
+rzeczywisty identyfikator artefaktu w `bundle_id`. Dla sieci tekstowych wymagany
+jest profil `subject_body`; dla Qwen można wskazać `subject_body` lub
+`existing_systems`. Nie używamy ruchomego wskaźnika current jako identyfikatora
+badania. Poszczególne konfiguracje mają własne identyfikatory w JSONL, CSV
+i metrykach; zapisujemy także treści i hashe zaufanych instrukcji systemowych.
+W named konfiguracjach przygotowanie wiadomości jest wspólne, a tekstowa
+predykcja konkretnego artefaktu może zostać ponownie wykorzystana między
+profilami, ponieważ oba używają tego samego tekstu. Reguły pozostają osobne.
+
 Manifest zawiera po jednym obiekcie JSON na linię: id (unikalny tekst), path
 (ścieżka EML względem manifestu lub absolutna), label (0 legalny, 1 atak), opcjonalnie
 source i category. Te identyfikatory są zapisywane, więc nie umieszczaj w nich

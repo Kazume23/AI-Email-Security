@@ -1,0 +1,24 @@
+{
+  "schema_version": "email-research-config-v1",
+  "configurations": [
+    {
+      "id": "keras-a",
+      "kind": "standalone",
+      "engine": "keras",
+      "input_profile": "subject_body",
+      "bundle_id": "20261113T092750Z-ba0ef567"
+    },
+    {
+      "id": "qwen-text",
+      "kind": "standalone",
+      "engine": "qwen",
+      "input_profile": "subject_body"
+    },
+    {
+      "id": "qwen-full",
+      "kind": "standalone",
+      "engine": "qwen",
+      "input_profile": "existing_systems"
+    }
+  ]
+}

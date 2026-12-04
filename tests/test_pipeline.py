@@ -57,6 +57,12 @@ class PipelinePreparationTests(unittest.TestCase):
             self.assertIs(
                 session.independent("keras", bundle_id="fixed"), independent["keras"]
             )
+            self.assertIs(
+                session.independent(
+                    "keras", bundle_id="fixed", input_profile="subject_body"
+                ),
+                independent["keras"],
+            )
             self.assertEqual(order, ["keras", "xgboost", "qwen"])
             self.assertEqual(keras.call_args.args[1], "fixed")
             session.independent("qwen", input_profile="subject_body")
