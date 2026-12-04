@@ -89,6 +89,12 @@ Testy transportu sprawdzają trzy odrębne instrukcje, rolę wiadomości użytko
 dla wszystkich wejść i rezultatów specjalistów, brak narzędzi wykonawczych,
 obowiązkową walidację, limity wywołań i zachowanie wcześniejszych wyników przy błędzie.
 Są to testy mechanizmu, nie dowód odporności modelu na manipulację instrukcjami.
+Sprawdzamy odrębnie dosłowną serializację nagłówków, tekstu zwykłego, HTML,
+fragmentów załączników i wyników pośrednich. Dowolne komunikaty usługi
+reputacji nie są przekazywane, tylko rozpoznane pola techniczne. Odpowiedź
+z żądaniem narzędzia lub niezgodną tożsamością modelu jest odrzucana.
+Testy używają neutralnych znaczników danych i atrap transportu; nie są
+pomiarami odporności rzeczywistego LLM.
 
 Qwen zachowuje dotychczasowe pola i dodatkowo zwraca wieloetykietowe `categories`
 ze stałego słownika zagrożeń oraz listę `limitations`. Bieżące odpowiedzi muszą

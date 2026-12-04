@@ -36,6 +36,7 @@ SYSTEM = INDEPENDENT
 MESSAGES = {
     "ollama_unavailable": "Nie można połączyć się z lokalną Ollamą. Uruchom aplikację Ollama.",
     "model_missing": "Brak skonfigurowanego modelu w Ollamie.",
+    "model_mismatch": "Ollama zwróciła identyfikator inny niż skonfigurowany model.",
     "transport_error": "Błąd komunikacji z lokalną Ollamą.",
     "timeout": "Przekroczono czas oczekiwania na odpowiedź Ollamy.",
     "incomplete_response": "Model nie ukończył odpowiedzi.",
@@ -400,6 +401,11 @@ def call_model(data, *, system=SYSTEM, role="independent", diagnostics=None):
         )
         info["response_bytes"] = size
         info.update(server_response_metadata(envelope))
+        if envelope.get("model") is not None:
+            if info["response_model"] is None:
+                raise failure("invalid_envelope")
+            if info["response_model"] != MODEL:
+                raise failure("model_mismatch")
         if envelope.get("done") is not True or envelope.get("done_reason") == "length":
             raise failure("incomplete_response")
         message = envelope.get("message")
