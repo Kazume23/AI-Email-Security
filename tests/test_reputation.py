@@ -5,11 +5,13 @@ import os
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler
 from urllib.parse import parse_qs, urlsplit
 
 from ai_email_security.config import SETTINGS
 from ai_email_security.eml_reader import read_text
 from ai_email_security.reputation import KEY_ENV, reputation_client
+from ai_email_security.ollama_client import NoRedirect
 from ai_email_security.rules import inspect_technical
 
 
@@ -39,6 +41,59 @@ class ReputationTests(unittest.TestCase):
             result = inspect_technical(mail, reputation=True)
             self.assertEqual(result["reputation"]["error_code"], "missing_key")
             transport.assert_not_called()
+
+    def test_reputation_requires_explicit_consent_even_with_key(self):
+        mail = read_text("Topic", "https://example.com/private?token=PRIVATE")
+        with (
+            patch.dict(os.environ, {KEY_ENV: "test-key"}),
+            patch("ai_email_security.reputation.request_hashes") as transport,
+        ):
+            for consent in (False, None, "yes", 1):
+                self.assertEqual(
+                    inspect_technical(mail, reputation=consent)["reputation"]["status"],
+                    "disabled",
+                )
+            transport.assert_not_called()
+
+    def test_reputation_does_not_follow_redirects_or_use_external_proxy(self):
+        mail = read_text("Topic", "https://example.com/private?token=PRIVATE")
+        with (
+            patch.dict(os.environ, {KEY_ENV: "test-key"}),
+            patch("ai_email_security.reputation.request.build_opener") as opener,
+        ):
+            opener.return_value.open.side_effect = HTTPError(
+                "https://example.invalid",
+                302,
+                "redirect",
+                {"Location": "https://example.invalid/"},
+                None,
+            )
+            report = inspect_technical(mail, reputation=True)["reputation"]
+            self.assertEqual(report["status"], "unavailable")
+            self.assertEqual(report["items"][0]["error_code"], "http_error")
+            proxy, redirect = opener.call_args.args
+            self.assertIsInstance(proxy, ProxyHandler)
+            self.assertEqual(proxy.proxies, {})
+            self.assertIsInstance(redirect, NoRedirect)
+            req = opener.return_value.open.call_args.args[0]
+            self.assertNotIn("PRIVATE", req.full_url)
+            self.assertNotIn("test-key", req.full_url)
+            self.assertEqual(req.get_method(), "GET")
+            self.assertEqual(opener.return_value.open.call_count, 1)
+
+    def test_unsolicited_reputation_hash_is_not_accepted(self):
+        mail = read_text("Topic", "https://example.com/")
+        unrelated = hashlib.sha256(b"example.org/").digest()
+        with (
+            patch.dict(os.environ, {KEY_ENV: "test-key"}),
+            patch(
+                "ai_email_security.reputation.request_hashes",
+                return_value={"cacheDuration": "60s", "fullHashes": [match(unrelated)]},
+            ),
+        ):
+            report = inspect_technical(mail, reputation=True)["reputation"]
+        self.assertEqual(report["status"], "unavailable")
+        self.assertEqual(report["items"][0]["error_code"], "invalid_response")
 
     def test_only_domain_hash_prefix_sent_exact_full_hash_matched_and_cached(self):
         mail = read_text("Topic", "https://private.example.com/path?token=PRIVATE")

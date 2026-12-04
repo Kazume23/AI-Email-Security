@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import subprocess
 import unittest
@@ -17,6 +18,9 @@ from ai_email_security.attachment_worker import (
     DOCX_CONTENT_TYPE,
     WORD_NS,
     ExtractionLimit,
+    UnsupportedDocument,
+    result,
+    supported_content_types,
     validate_docx,
 )
 from ai_email_security.config import SETTINGS
@@ -154,6 +158,78 @@ class AttachmentTests(unittest.TestCase):
         with self.assertRaises(ExtractionLimit):
             validate_docx(archive)
         archive.open.assert_not_called()
+
+    def test_total_extracted_content_and_worker_count_are_bounded(self):
+        message = EmailMessage()
+        message["Subject"] = "Meeting"
+        message.set_content("Ordinary message")
+        for index in range(3):
+            message.add_attachment(
+                b"ordinary fixture note",
+                maintype="text",
+                subtype="plain",
+                filename=f"note-{index}.txt",
+            )
+        message.add_attachment(
+            b"ordinary inert bytes",
+            maintype="application",
+            subtype="octet-stream",
+            filename="not-executed.exe",
+        )
+
+        def worker(kind, payload, maximum):
+            return result("partial", "content_limit", "x" * maximum, True)
+
+        with (
+            patch.dict(
+                SETTINGS["attachments"],
+                {"extract_max_files": 2, "extract_total_chars": 5, "extract_chars": 4},
+            ),
+            patch(
+                "ai_email_security.attachment_extraction.run_worker", side_effect=worker
+            ) as run,
+        ):
+            attachments = read_eml(message.as_bytes())["attachments"]
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual([call.args[2] for call in run.call_args_list], [4, 1])
+        self.assertEqual(
+            sum(len(item.get("extracted_text", "")) for item in attachments), 5
+        )
+        self.assertEqual(attachments[2]["extraction"]["status"], "limited")
+        self.assertEqual(attachments[3]["extraction"]["status"], "unsupported")
+
+    def test_worker_malformed_response_and_private_environment_are_not_trusted(self):
+        malformed = result("extracted", text="x" * 11)
+        with (
+            patch.dict(
+                os.environ, {KEY_ENV: "private-key", "UNRELATED_TOKEN": "private-token"}
+            ),
+            patch(
+                "ai_email_security.attachment_extraction.subprocess.run",
+                return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(malformed).encode()
+                ),
+            ) as process,
+        ):
+            extracted = run_worker("text", b"ordinary note", 10)
+        self.assertEqual(extracted["reason"], "invalid_worker_response")
+        self.assertFalse(extracted["text"])
+        self.assertNotIn(KEY_ENV, process.call_args.kwargs["env"])
+        self.assertNotIn("UNRELATED_TOKEN", process.call_args.kwargs["env"])
+
+    def test_content_types_are_depth_limited_and_ambiguous_names_rejected(self):
+        xml = f'<Types xmlns="{CONTENT_NS}"><Group><Nested /></Group></Types>'.encode()
+        with patch.dict(SETTINGS["attachments"], {"xml_depth": 2}):
+            with self.assertRaises(ExtractionLimit):
+                supported_content_types(xml)
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("[Content_Types].xml", "ordinary")
+            archive.writestr("word/document.xml", "ordinary")
+            archive.writestr("word/Document.xml", "ordinary")
+        with zipfile.ZipFile(io.BytesIO(output.getvalue())) as archive:
+            with self.assertRaises(UnsupportedDocument):
+                validate_docx(archive)
 
     @patch("ai_email_security.analyzer.analyze_with_model", return_value=VALID)
     def test_extracted_text_reaches_only_local_model_data_not_technical_report(

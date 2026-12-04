@@ -146,18 +146,19 @@ def validate_docx(archive):
         or sum(item.file_size for item in members) > options["zip_uncompressed_bytes"]
     ):
         raise ExtractionLimit("archive_limit")
-    seen = set()
+    seen, folded = set(), set()
     for item in members:
         name = item.filename.replace("\\", "/")
         lower = name.casefold()
         if (
-            name in seen
+            lower in folded
             or PurePosixPath(name).is_absolute()
             or ".." in PurePosixPath(name).parts
             or ":" in name
         ):
             raise UnsupportedDocument("invalid_container_paths")
         seen.add(name)
+        folded.add(lower)
         if item.flag_bits & 1:
             raise UnsupportedDocument("encrypted_document")
         if item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
@@ -181,7 +182,7 @@ def bounded_zip_read(archive, name):
     return data
 
 
-def word_chunks(xml):
+def bounded_xml_events(xml):
     from defusedxml.ElementTree import iterparse
 
     depth = 0
@@ -196,35 +197,45 @@ def word_chunks(xml):
             depth += 1
             if depth > SETTINGS["attachments"]["xml_depth"]:
                 raise ExtractionLimit("xml_depth_limit")
-            if depth == 1 and element.tag != f"{{{WORD_NS}}}document":
-                raise UnsupportedDocument("not_supported_docx")
-            continue
-        if element.tag == f"{{{WORD_NS}}}t" and element.text:
-            yield element.text
-        elif element.tag in (f"{{{WORD_NS}}}p", f"{{{WORD_NS}}}br"):
-            yield "\n"
-        depth -= 1
-        element.clear()
+        yield event, element, depth
+        if event == "end":
+            depth -= 1
+            element.clear()
+
+
+def word_chunks(xml):
+    for event, element, depth in bounded_xml_events(xml):
+        if event == "start" and depth == 1 and element.tag != f"{{{WORD_NS}}}document":
+            raise UnsupportedDocument("not_supported_docx")
+        if event == "end":
+            if element.tag == f"{{{WORD_NS}}}t" and element.text:
+                yield element.text
+            elif element.tag in (f"{{{WORD_NS}}}p", f"{{{WORD_NS}}}br"):
+                yield "\n"
+
+
+def supported_content_types(xml):
+    supported = False
+    for event, element, depth in bounded_xml_events(xml):
+        if event == "start" and depth == 1 and element.tag != f"{{{CONTENT_NS}}}Types":
+            raise UnsupportedDocument("not_supported_docx")
+        if (
+            event == "start"
+            and depth == 2
+            and element.tag == f"{{{CONTENT_NS}}}Override"
+            and element.get("PartName") == "/word/document.xml"
+            and element.get("ContentType") == DOCX_CONTENT_TYPE
+        ):
+            supported = True
+    return supported
 
 
 def docx_text(payload, maximum):
-    from defusedxml.ElementTree import fromstring
-
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         validate_docx(archive)
-        types = fromstring(
-            bounded_zip_read(archive, "[Content_Types].xml"),
-            forbid_dtd=True,
-            forbid_entities=True,
-            forbid_external=True,
-        )
-        supported = any(
-            node.tag == f"{{{CONTENT_NS}}}Override"
-            and node.get("PartName") == "/word/document.xml"
-            and node.get("ContentType") == DOCX_CONTENT_TYPE
-            for node in types
-        )
-        if not supported:
+        if not supported_content_types(
+            bounded_zip_read(archive, "[Content_Types].xml")
+        ):
             raise UnsupportedDocument("not_supported_docx")
         return bounded_text(
             word_chunks(bounded_zip_read(archive, "word/document.xml")), maximum
