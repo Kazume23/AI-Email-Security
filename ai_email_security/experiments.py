@@ -200,6 +200,8 @@ def library_versions():
         "scipy",
         "scikit-learn",
         "streamlit",
+        "altair",
+        "vl-convert-python",
         "xgboost-cpu",
         "py3langid",
         "pypdf",

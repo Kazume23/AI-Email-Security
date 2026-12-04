@@ -232,6 +232,18 @@ podajemy pełne wykonanie etapów, ograniczone przebiegi, nieodczytane wiadomoś
 błędy przygotowania i niedostępność etapów. `groups` zawiera te same metryki
 według języka, pochodzenia, AI, metody generowania, kategorii, źródła i kampanii
 z jawnie nieznanymi grupami. Małe grupy mają małe mianowniki, a nie obiecany wynik.
+
+Wykresy zapisuje `render_experiment.py` z parametrem
+`--report reports/experiments/<id>`. Powstaje nowy katalog `visualizations/<id>`
+w istniejącym przebiegu, bez ponownego wywoływania modeli. Otrzymasz specyfikacje
+Vega-Lite JSON i statyczne SVG, macierze pomyłek, zestawienia metryk i FPR,
+krzywe ROC/PR, rozkłady score oraz wykresy grup języka, pochodzenia, AI, kategorii
+i wariantów systemowych. Dodatkowo są tabele metrics.csv i group-metrics.csv.
+Brak odpowiedniego wyniku lub mianownika oznacza brak wykresu z przyczyną
+w indeksie, nie sztuczną serię zer. Zapis używa lokalnego
+[Vega-Altair](https://altair-viz.github.io/user_guide/saving_charts.html)
+i [vl-convert](https://github.com/vega/vl-convert/releases/tag/v1.9.0),
+wyłącznie z danymi w specyfikacji i bez zewnętrznych zasobów.
 Brak mianownika daje null. Zgodność dotyczy dokładnego werdyktu, wyłącznie gdy
 oba modele zakończyły analizę. Nie jest miarą poprawności.
 
