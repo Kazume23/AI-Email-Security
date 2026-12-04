@@ -134,3 +134,17 @@ pochodzenie generatora, klasa, rodzina szablonów i niezależność muszą być 
 przed użyciem. Nie uruchamiamy generatorów wiadomości atakujących. Dotychczasowy
 protokół rzeczywistych danych EN nie ulega zmianie. Na tym etapie nie zaakceptowano
 nowego źródła do właściwego treningu B/C ani XGBoost.
+
+## Sprawdzenie przed zakończeniem wdrożenia — 4 grudnia 2026
+
+Ponownie sprawdzono lokalne manifesty: istnieją historyczne `data/manifest.json`
+i `data/v030/manifest.json`, lecz żaden nie ma statusu zatwierdzonego pod aktualny
+protokół. Nie ma nowego artefaktu XGBoost. W dodatkowym przeglądzie
+[Classical-First Selective Cascades, 2026](https://www.mdpi.com/2079-9292/15/14/3051)
+wykorzystuje kolekcje już rozważane w audycie (w tym IBM, kompilację wielu zbiorów
+i drorrabin); nie dostarcza weryfikacji nowego pierwotnego korpusu obu klas.
+[cw-l/email-corpus](https://github.com/cw-l/email-corpus) opisuje zredagowany
+korpus spamu, scamów i phishingu, nie zatwierdzoną próbę również legalnej
+poczty. Nie pobierano tych danych ani załączników. Nie znaleziono nowego
+zakwalifikowanego korpusu EN/PL; wcześniejsze minima, kontrola rodzin i
+warunki doboru nie zostały zmienione.
