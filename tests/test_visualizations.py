@@ -96,6 +96,7 @@ class VisualizationTests(unittest.TestCase):
                 self.assertEqual(entry["status"], "success", entry)
                 svg = (target / entry["svg"]).read_text(encoding="utf-8")
                 self.assertIn("<svg", svg)
+                self.assertIn("Demonstracja", svg)
                 self.assertNotIn("PRIVATE-MARKER", svg)
                 self.assertEqual(
                     sha256_file(target / entry["svg"]), entry["svg_sha256"]

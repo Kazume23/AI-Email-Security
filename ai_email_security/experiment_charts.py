@@ -5,7 +5,12 @@ import altair as alt
 
 from .artifacts import identifier, sha256_file, write_json
 from .experiment_summary import continuous_scores
-from .research_reports import configuration_kind, load_experiment, metric_csv
+from .research_reports import (
+    configuration_kind,
+    load_experiment,
+    metric_csv,
+    scope_note,
+)
 
 
 CHART_TITLES = {
@@ -374,7 +379,16 @@ def build_charts(report):
         "categories": group_chart(report, "category", "categories", ("recall", "fpr")),
         "systems": systems_chart(report),
     }
-    return {name: value for name, value in candidates.items() if value is not None}, {
+    charts = {}
+    for name, value in candidates.items():
+        if value is None:
+            continue
+        existing = value.title.to_dict()
+        notes = existing.get("subtitle", [])
+        if isinstance(notes, str):
+            notes = [notes]
+        charts[name] = value.properties(title=title(name, [scope_note(report), *notes]))
+    return charts, {
         name: "Brak odpowiednich danych lub mianowników"
         for name, value in candidates.items()
         if value is None

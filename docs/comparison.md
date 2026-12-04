@@ -244,6 +244,14 @@ w indeksie, nie sztuczną serię zer. Zapis używa lokalnego
 [Vega-Altair](https://altair-viz.github.io/user_guide/saving_charts.html)
 i [vl-convert](https://github.com/vega/vl-convert/releases/tag/v1.9.0),
 wyłącznie z danymi w specyfikacji i bez zewnętrznych zasobów.
+
+W aplikacji wybierz **Tryb badawczy → Wyniki eksperymentów**. Wybierz przebieg
+z listy lokalnych raportów, zakres metryk i interesujący podział danych.
+Wykresy można zmieniać i pobierać jako SVG lub specyfikację JSON; osobny
+przycisk zapisuje wszystkie wykresy i tabele w katalogu raportu. Odczyt
+statystyk nie uruchamia modeli. Podsumowanie i pliki wykresów zawierają
+oznaczenie demonstracji, danych rozwojowych lub zatwierdzonego odłożonego
+podziału, a także informację o integralności i ewentualnych brakach.
 Brak mianownika daje null. Zgodność dotyczy dokładnego werdyktu, wyłącznie gdy
 oba modele zakończyły analizę. Nie jest miarą poprawności.
 

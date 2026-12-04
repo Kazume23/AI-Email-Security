@@ -1,4 +1,5 @@
 import json
+import tempfile
 import unittest
 from streamlit.testing.v1 import AppTest
 from pathlib import Path
@@ -305,6 +306,63 @@ class UITests(unittest.TestCase):
         self.assertTrue(app.error)
         app.file_uploader[0].clear().run()
         self.assertNotIn("report", app.session_state)
+
+    def test_research_statistics_view_reads_existing_report_without_inference(self):
+        from ai_email_security.research_reports import load_experiment
+        from tests.test_visualizations import fixture_report
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "experiments").mkdir()
+            folder = fixture_report(root / "experiments" / "fixture")
+            with (
+                patch("ai_email_security.ui_research.project_path", return_value=root),
+                patch(
+                    "ai_email_security.ui_research.load_experiment",
+                    wraps=load_experiment,
+                ) as load,
+                patch("ai_email_security.pipeline.run_engine") as model,
+            ):
+                app = start_app(research=True)
+                app.session_state["report"] = {"placeholder": "old"}
+                app.radio[1].set_value("statistics").run()
+                self.assertFalse(app.exception)
+                self.assertNotIn("report", app.session_state)
+                self.assertTrue(
+                    any("Demonstracja" in item.value for item in app.warning)
+                )
+                self.assertTrue(app.dataframe)
+                self.assertTrue(app.get("download_button"))
+                chart = next(item for item in app.selectbox if item.label == "Wykres")
+                chart.select("precision_recall").run()
+                self.assertFalse(app.exception)
+                load.assert_called_once()
+                button = next(
+                    item
+                    for item in app.button
+                    if item.label == "Zapisz wszystkie wykresy i tabele lokalnie"
+                )
+                button.click().run()
+                self.assertFalse(app.exception)
+                self.assertTrue(app.success)
+                self.assertTrue(
+                    list((folder / "visualizations").glob("*/visualizations.json"))
+                )
+            model.assert_not_called()
+
+    def test_research_statistics_without_reports_is_explicit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch(
+                "ai_email_security.ui_research.project_path",
+                return_value=Path(temporary),
+            ):
+                app = start_app(research=True)
+                app.radio[1].set_value("statistics").run()
+                self.assertFalse(app.exception)
+                self.assertTrue(
+                    any("Brak zapisanych raportów" in item.value for item in app.info)
+                )
+                self.assertFalse(app.get("download_button"))
 
 
 if __name__ == "__main__":

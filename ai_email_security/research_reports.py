@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import math
 from pathlib import Path
 
 from .artifacts import read_json, sha256_file
@@ -48,10 +49,36 @@ OPERATIONAL_METRICS = (
 )
 
 
+def valid_result(item):
+    status, verdict, score = item.get("status"), item.get("verdict"), item.get("score")
+    if status not in ("success", "error", "unavailable"):
+        return False
+    if (status == "success" and verdict not in ("safe", "suspicious", "dangerous")) or (
+        status != "success" and verdict is not None
+    ):
+        return False
+    if score is not None and (
+        type(score) not in (int, float)
+        or not math.isfinite(score)
+        or not 0 <= score <= 1
+        or status != "success"
+        or item.get("engine") == "qwen"
+    ):
+        return False
+    return True
+
+
 def load_experiment(folder):
     folder = Path(folder).resolve()
     run = read_json(folder / "run.json")
-    if run.get("run_id") != folder.name:
+    if (
+        run.get("run_id") != folder.name
+        or not valid_identifier(run["run_id"])
+        or run.get("status")
+        not in ("completed", "interrupted", "running", "invalidated")
+        or run.get("dataset_kind")
+        not in ("demonstration", "development", "validation", "test", "independent")
+    ):
         raise ValueError("Experiment directory does not match run identity")
     stored = read_json(folder / "summary.json")
     hashes = run.get("output_hashes")
@@ -75,6 +102,10 @@ def load_experiment(folder):
         type(row.get("label")) is not int
         or row["label"] not in (0, 1)
         or set(row.get("results", {})) != set(names)
+        or any(
+            not isinstance(item, dict) or not valid_result(item)
+            for item in row["results"].values()
+        )
         for row in rows
     ) or stored.get("count") != len(rows):
         raise ValueError("Experiment case data is inconsistent")
@@ -100,13 +131,35 @@ def configuration_kind(run):
     return {config["id"]: config["kind"] for config in run.get("configurations", [])}
 
 
-def metric_records(report, *, grouped=False):
+def scope_note(report):
+    run = report["run"]
+    kind = run.get("dataset_kind")
+    approved = run.get("independence", {}).get("approved_grouped_split")
+    if kind == "demonstration":
+        scope = "Demonstracja — nie jest niezależnym badaniem skuteczności."
+    elif kind == "validation":
+        scope = "Walidacja rozwojowa — nie jest końcowym testem."
+    elif kind in ("test", "independent") and approved:
+        scope = "Zatwierdzony odłożony podział badawczy."
+    elif kind in ("test", "independent"):
+        scope = "Niezależność danych deklarowana, niezweryfikowana."
+    else:
+        scope = "Dane rozwojowe — wynik nie jest końcową oceną."
+    if report["integrity"] == "legacy_unverified":
+        scope += " Starszy raport bez sum kontrolnych."
+    if run.get("status") != "completed":
+        scope += f" Stan przebiegu: {run.get('status') or 'nieznany'}."
+    return scope
+
+
+def metric_records(report, *, grouped=False, dimension=None):
     summary, kinds = report["summary"], configuration_kind(report["run"])
     names = report["names"]
     if grouped:
         blocks = (
-            (dimension, group, section["engines"])
-            for dimension, partitions in summary["groups"].items()
+            (name, group, section["engines"])
+            for name, partitions in summary["groups"].items()
+            if dimension is None or name == dimension
             for group, section in partitions.items()
         )
     else:

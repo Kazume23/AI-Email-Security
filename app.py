@@ -125,6 +125,24 @@ mode = st.radio(
     format_func=lambda value: {"user": "Użytkownik", "research": "Badawczy"}[value],
 )
 research = mode == "research"
+if research:
+    section = st.radio(
+        "Obszar badawczy",
+        ("analysis", "statistics"),
+        horizontal=True,
+        format_func=lambda value: {
+            "analysis": "Analiza wiadomości",
+            "statistics": "Wyniki eksperymentów",
+        }[value],
+    )
+    if section == "statistics":
+        from ai_email_security.ui_research import render_research
+
+        clear_results()
+        st.session_state.pop("request_key", None)
+        render_research()
+        st.stop()
+st.session_state.pop("research_view_cache", None)
 compared = tuple(ENGINES)
 if research:
     engine = st.selectbox(
