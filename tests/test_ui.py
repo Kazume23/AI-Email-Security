@@ -6,12 +6,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-def start_app(*, research=False):
+def start_app(*, research=False, tab="diagnostics"):
     app = AppTest.from_file(
         str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=20
     ).run()
     if research:
         app.sidebar.radio(key="workspace-view").set_value("research").run()
+        app.segmented_control(key="research-tab").set_value(tab).run()
     return app
 
 
@@ -71,15 +72,14 @@ class UITests(unittest.TestCase):
             ),
         ):
             report = compare(b"Subject: demo\n\nHello")
-        app = start_app(research=True)
-        app.sidebar.selectbox(key="engine").select("compare").run()
+        app = start_app(research=True, tab="compare")
         app.session_state["report"] = report
         app.run()
         self.assertFalse(app.exception)
         self.assertTrue(app.error)
         self.assertIn("Keras", [item.value for item in app.subheader])
         self.assertTrue(app.get("download_button"))
-        app.sidebar.selectbox(key="engine").select("qwen").run()
+        app.segmented_control(key="research-tab").set_value("diagnostics").run()
         self.assertNotIn("report", app.session_state)
 
     def test_start_page(self):
@@ -231,8 +231,7 @@ class UITests(unittest.TestCase):
         with patch(
             "ai_email_security.pipeline.call_model", return_value=VALID
         ) as model:
-            app = start_app(research=True)
-            app.sidebar.selectbox(key="engine").select("agents").run()
+            app = start_app(research=True, tab="agents")
             app.file_uploader[0].set_value(
                 (
                     "meeting.eml",
@@ -333,15 +332,16 @@ class UITests(unittest.TestCase):
                 )
                 self.assertTrue(app.dataframe)
                 self.assertTrue(app.get("download_button"))
+                self.assertTrue(
+                    any("Brier score" in item.value for item in app.caption)
+                )
+                app.segmented_control(key="experiment-view").set_value("charts").run()
                 chart = next(item for item in app.selectbox if item.label == "Wykres")
                 chart.select("precision_recall").run()
                 self.assertFalse(app.exception)
                 chart = next(item for item in app.selectbox if item.label == "Wykres")
                 chart.select("calibration").run()
                 self.assertFalse(app.exception)
-                self.assertTrue(
-                    any("Brier score" in item.value for item in app.caption)
-                )
                 load.assert_called_once()
                 button = next(
                     item

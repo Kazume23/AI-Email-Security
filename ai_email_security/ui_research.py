@@ -30,6 +30,12 @@ DIMENSIONS = {
     "campaign": "Kampania",
 }
 CACHE_KEY = "research_view_cache"
+REPORT_VIEWS = {
+    "overview": "Przegląd",
+    "groups": "Grupy badawcze",
+    "cases": "Przypadki",
+    "charts": "Wykresy",
+}
 
 
 def available_experiments(root):
@@ -70,7 +76,6 @@ def cached_view(folder):
 
 def render_overview(report):
     summary, run = report["summary"], report["run"]
-    st.warning(scope_note(report))
     if run.get("input_representation") == "normalized_corpus_text_no_original_headers":
         st.info(
             "W tym korpusie nie ma oryginalnych nagłówków i załączników. Pełny profil oznacza pełną dostępną reprezentację."
@@ -144,41 +149,46 @@ def render_strata(report):
 
 
 def render_cases(report):
-    with st.expander("Wyniki poszczególnych przypadków"):
-        name = st.selectbox("Konfiguracja wyników", report["names"])
-        records = []
-        for row in report["rows"]:
-            item = row["results"][name]
-            records.append(
-                {
-                    **{
-                        key: row.get(key)
-                        for key in (
-                            "id",
-                            "label",
-                            "source",
-                            "category",
-                            "language",
-                            "data_origin",
-                        )
-                    },
-                    **{
-                        key: item.get(key)
-                        for key in (
-                            "model",
-                            "status",
-                            "execution_status",
-                            "verdict",
-                            "score",
-                            "correct",
-                            "seconds",
-                            "component_seconds",
-                            "error_code",
-                        )
-                    },
-                }
-            )
-        st.dataframe(records, hide_index=True)
+    st.subheader("Wyniki poszczególnych przypadków")
+    name = st.selectbox("Konfiguracja wyników", report["names"])
+    records = []
+    for row in report["rows"]:
+        item = row["results"][name]
+        records.append(
+            {
+                **{
+                    key: row.get(key)
+                    for key in (
+                        "id",
+                        "label",
+                        "source",
+                        "category",
+                        "language",
+                        "data_origin",
+                    )
+                },
+                **{
+                    key: item.get(key)
+                    for key in (
+                        "model",
+                        "status",
+                        "execution_status",
+                        "verdict",
+                        "score",
+                        "correct",
+                        "seconds",
+                        "component_seconds",
+                        "error_code",
+                    )
+                },
+            }
+        )
+    st.dataframe(records, hide_index=True, height=360)
+    cases = {row["id"]: row for row in records}
+    if cases:
+        selected = st.selectbox("Szczegóły przypadku", tuple(cases))
+        with st.expander("Dane techniczne przypadku"):
+            st.json(cases[selected], expanded=False)
 
 
 def render_charts(folder, cached):
@@ -233,33 +243,7 @@ def render_charts(folder, cached):
             )
 
 
-def render_research():
-    st.header("Wyniki eksperymentów")
-    st.caption(
-        "Odczyt zapisanych raportów; ten widok nie uruchamia modeli ani treningu."
-    )
-    root = (project_path("reports") / "experiments").resolve()
-    runs = available_experiments(root)
-    if not runs:
-        st.session_state.pop(CACHE_KEY, None)
-        st.info(
-            "Brak zapisanych raportów. W PyCharm uruchom compare_models.py ze wskazanym manifestem, rodzajem zbioru i ograniczonym limitem."
-        )
-        return
-    selected = st.selectbox("Przebieg badawczy", runs)
-    try:
-        folder = bundle_directory(root, selected)
-        cached = cached_view(folder)
-    except Exception:
-        st.session_state.pop(CACHE_KEY, None)
-        st.error("Nie można odczytać raportu lub jego wyniki nie są spójne.")
-        return
-    report = cached["report"]
-    render_overview(report)
-    render_strata(report)
-    render_cases(report)
-    render_charts(folder, cached)
-    st.subheader("Eksport statystyk")
+def render_exports(report):
     summary = {
         "run_id": report["run"]["run_id"],
         "dataset_kind": report["run"]["dataset_kind"],
@@ -287,3 +271,47 @@ def render_research():
         file_name="group-metrics.csv",
         mime="text/csv",
     )
+
+
+def render_research():
+    st.header("Wyniki eksperymentów")
+    st.caption("Zapisane raporty • bez uruchamiania modeli ani treningu")
+    root = (project_path("reports") / "experiments").resolve()
+    runs = available_experiments(root)
+    if not runs:
+        st.session_state.pop(CACHE_KEY, None)
+        st.info(
+            "Brak zapisanych raportów. W PyCharm uruchom compare_models.py ze wskazanym manifestem, rodzajem zbioru i ograniczonym limitem."
+        )
+        return
+    selected = st.selectbox("Przebieg badawczy", runs, key="experiment-run")
+    try:
+        folder = bundle_directory(root, selected)
+        cached = cached_view(folder)
+    except Exception:
+        st.session_state.pop(CACHE_KEY, None)
+        st.error("Nie można odczytać raportu lub jego wyniki nie są spójne.")
+        return
+    report = cached["report"]
+    st.warning(scope_note(report))
+    view = st.segmented_control(
+        "Sekcja raportu",
+        tuple(REPORT_VIEWS),
+        format_func=REPORT_VIEWS.get,
+        default="overview",
+        required=True,
+        key="experiment-view",
+        width="stretch",
+        wrap=True,
+        label_visibility="collapsed",
+    )
+    if view == "overview":
+        render_overview(report)
+    elif view == "groups":
+        render_strata(report)
+    elif view == "cases":
+        render_cases(report)
+    else:
+        render_charts(folder, cached)
+    with st.expander("Eksport statystyk"):
+        render_exports(report)

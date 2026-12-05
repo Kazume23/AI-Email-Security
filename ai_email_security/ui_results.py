@@ -572,9 +572,16 @@ def render_report(report, mail, key, engine, *, research):
 
 def render_batch(report, prepared, key, engine, *, research):
     st.subheader("Wyniki pakietu wiadomości")
-    st.caption(
-        f"Liczba wiadomości: {report['count']} • czas całego pakietu: {report['total_seconds']:.3f} s"
+    statuses = report["statuses"]
+    totals = st.columns(4)
+    totals[0].metric("Wiadomości", report["count"])
+    totals[1].metric("Ukończone", statuses.get("completed", 0))
+    totals[2].metric("Ograniczone", statuses.get("limited", 0))
+    totals[3].metric(
+        "Pozostałe",
+        report["count"] - statuses.get("completed", 0) - statuses.get("limited", 0),
     )
+    st.caption(f"Cały pakiet: {report['total_seconds']:.3f} s")
     items = report["results"]
     st.dataframe(
         [
@@ -597,7 +604,7 @@ def render_batch(report, prepared, key, engine, *, research):
         format_func=lambda i: f"Wiadomość {i + 1}",
         key=f"{key}-case",
     )
-    item = items[index]
+    item = next(item for item in items if item["index"] == index)
     if item["report"]:
         render_report(
             item["report"],
