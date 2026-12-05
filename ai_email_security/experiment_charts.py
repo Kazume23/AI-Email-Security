@@ -19,6 +19,7 @@ CHART_TITLES = {
     "false_positive_rate": "Odsetek fałszywych alarmów",
     "operational": "Pokrycie i skuteczność na wszystkich przypadkach",
     "scores": "Rozkłady wyników klasyfikatorów",
+    "calibration": "Ocena kalibracji wyników liczbowych",
     "precision_recall": "Krzywe Precision–Recall",
     "roc": "Krzywe ROC",
     "language": "Porównanie języków PL i EN",
@@ -246,6 +247,62 @@ def score_chart(report):
     )
 
 
+def calibration_chart(report):
+    records = [
+        {"configuration": name, **item}
+        for name, calibration in report["summary"]["score_calibration"].items()
+        if calibration["status"] == "computed"
+        for item in calibration["bins"]
+    ]
+    if not records:
+        return None
+    x = alt.X("mean_score:Q", title="Średni wynik", scale=alt.Scale(domain=[0, 1]))
+    y = alt.Y(
+        "observed_positive_rate:Q",
+        title="Obserwowany udział klasy 1",
+        scale=alt.Scale(domain=[0, 1]),
+    )
+    reference = (
+        chart(
+            [
+                {"mean_score": 0.0, "observed_positive_rate": 0.0},
+                {"mean_score": 1.0, "observed_positive_rate": 1.0},
+            ]
+        )
+        .mark_line(color="#888888", strokeDash=[5, 5])
+        .encode(x=x, y=y)
+    )
+    points = (
+        chart(records)
+        .mark_point(filled=True, opacity=0.8)
+        .encode(
+            x=x,
+            y=y,
+            color=alt.Color("configuration:N", title="Konfiguracja"),
+            size=alt.Size("count:Q", title="Liczba wiadomości"),
+            tooltip=[
+                "configuration:N",
+                "lower:Q",
+                "upper:Q",
+                "count:Q",
+                alt.Tooltip("mean_score:Q", format=".3f"),
+                alt.Tooltip("observed_positive_rate:Q", format=".3f"),
+            ],
+        )
+    )
+    return (reference + points).properties(
+        width=420,
+        height=260,
+        title=title(
+            "calibration",
+            [
+                "Punkty: niepuste przedziały; linia: idealna zgodność w badanej próbie.",
+                "Tylko udane analizy z wynikiem obu klas. Nie jest to gwarancja prawdopodobieństwa ataku.",
+            ],
+        ),
+    )
+
+
 def sampled_indices(count):
     if count <= MAX_CURVE_POINTS:
         return range(count)
@@ -357,6 +414,7 @@ def build_charts(report):
             "operational",
         ),
         "scores": score_chart(report),
+        "calibration": calibration_chart(report),
         "precision_recall": curve_chart(report, "precision_recall"),
         "roc": curve_chart(report, "roc"),
         "language": group_chart(

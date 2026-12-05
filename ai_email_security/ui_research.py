@@ -101,6 +101,9 @@ def render_overview(report):
     st.caption(
         "Accuracy, Precision, Recall, F1, FPR i FNR dotyczą udanych analiz. Metryki all_case_correct_rate i all_attack_detection_rate uwzględniają wszystkie przypadki; braki werdyktu są liczone osobno."
     )
+    st.caption(
+        "Brier score i ECE opisują zgodność surowych wyników z etykietami na analizowanych danych (niższe wartości są lepsze). Są dostępne tylko przy wynikach liczbowych obu klas; nie kalibrują modelu ani nie zmieniają progów."
+    )
     selected = summary if scope == "overall" else summary["shared_successful"]
     with st.expander("Mianowniki, błędy i próg jakości"):
         st.json(
@@ -109,6 +112,7 @@ def render_overview(report):
                     "denominators": metrics["denominators"],
                     "operational": metrics["operational"],
                     "warning_quality": metrics["warning_quality"],
+                    "score_calibration": selected["score_calibration"][name],
                 }
                 for name, metrics in selected["engines"].items()
             }

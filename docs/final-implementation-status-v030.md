@@ -210,3 +210,24 @@ uczenia z poczty użytkownika, zewnętrznego LLM ani niewymaganych technologii.
 Nie dokonano właściwych badań niezależnych ani końcowego wydania z powodu
 braku zaakceptowanych danych. Zapisane lokalne wyniki są dowodem działania
 prototypu, a nie potwierdzeniem skuteczności końcowej.
+
+## Uzupełnienie roadmapy — 5 grudnia 2026
+
+Ocena kalibracji zaplanowana w v0.5 jest dostępna w raportach Keras i XGBoost,
+porównaniach modeli, metrykach grupowych oraz widoku badawczym. Brier score,
+ECE i wykres zgodności średniego wyniku z udziałem klasy 1 są opisowe; nie
+zmieniają modelu, doboru progów ani zamrożonego protokołu. Nie wyliczamy ich
+dla Qwen bez wyniku liczbowego. Odczyt istniejącego raportu demonstracyjnego
+z 4 grudnia zweryfikował jego sumy kontrolne i wygenerował wykres SVG oraz
+tabelę CSV w pamięci, bez nadpisania raportu. Pełne testy lokalne: 138/138
+poprawnych, Ruff i `pip check` poprawne.
+
+Kolejność dalszych prac nie zmienia się: zatwierdzenie źródeł i podziałów
+EN/PL oraz osobnych danych syntetycznych, trening B/C (ziarna 42–44) i XGBoost,
+zamrożenie wyboru, niezależne badania modeli i wariantów systemowych wraz z
+analizą technicznych metadanych oraz wpływu pochodzenia AI. Dopiero na podstawie
+udokumentowanych wyników walidacji można planować poprawki jakościowe. Wyniki
+zamrożonego testu nie służą do strojenia; kolejna wersja badawcza wymaga odrębnej
+oceny. Zależne od dostępu zewnętrzna weryfikacja reputacji i rozszerzony wariant
+XGBoost z metadanymi pozostają warunkowe. Nie ma zatwierdzonego nowego korpusu,
+nowego aktywnego modelu ani wydania 1.0.0.

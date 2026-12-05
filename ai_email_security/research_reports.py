@@ -40,6 +40,11 @@ TABLE_METRICS = (
     "mean_seconds",
     "median_seconds",
 )
+CALIBRATION_TABLE_METRICS = (
+    "calibration_status",
+    "brier_score",
+    "expected_calibration_error",
+)
 OPERATIONAL_METRICS = (
     "all_case_correct_rate",
     "all_attack_detection_rate",
@@ -160,20 +165,21 @@ def metric_records(report, *, grouped=False, dimension=None):
     names = report["names"]
     if grouped:
         blocks = (
-            (name, group, section["engines"])
+            (name, group, section)
             for name, partitions in summary["groups"].items()
             if dimension is None or name == dimension
             for group, section in partitions.items()
         )
     else:
         blocks = (
-            ("overall", "all", summary["engines"]),
-            ("shared_successful", "all", summary["shared_successful"]["engines"]),
+            ("overall", "all", summary),
+            ("shared_successful", "all", summary["shared_successful"]),
         )
     records = []
-    for dimension, group, metrics in blocks:
+    for dimension, group, section in blocks:
         for name in names:
-            values = metrics[name]
+            values = section["engines"][name]
+            calibration = section["score_calibration"][name]
             records.append(
                 {
                     "dimension": dimension,
@@ -181,6 +187,11 @@ def metric_records(report, *, grouped=False, dimension=None):
                     "configuration": name,
                     "kind": kinds.get(name, "standalone"),
                     **{key: values.get(key) for key in TABLE_METRICS},
+                    "calibration_status": calibration["status"],
+                    "brier_score": calibration["brier_score"],
+                    "expected_calibration_error": calibration[
+                        "expected_calibration_error"
+                    ],
                     **{
                         key: values["operational"].get(key)
                         for key in OPERATIONAL_METRICS
@@ -198,6 +209,7 @@ def metric_csv(report, *, grouped=False):
         "configuration",
         "kind",
         *TABLE_METRICS,
+        *CALIBRATION_TABLE_METRICS,
         *OPERATIONAL_METRICS,
     )
     buffer = io.StringIO(newline="")

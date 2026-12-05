@@ -336,6 +336,12 @@ class UITests(unittest.TestCase):
                 chart = next(item for item in app.selectbox if item.label == "Wykres")
                 chart.select("precision_recall").run()
                 self.assertFalse(app.exception)
+                chart = next(item for item in app.selectbox if item.label == "Wykres")
+                chart.select("calibration").run()
+                self.assertFalse(app.exception)
+                self.assertTrue(
+                    any("Brier score" in item.value for item in app.caption)
+                )
                 load.assert_called_once()
                 button = next(
                     item

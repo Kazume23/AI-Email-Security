@@ -241,6 +241,22 @@ Podajemy Accuracy, Precision, Recall, F1, FPR, FNR, TP/TN/FP/FN, mianowniki,
 udział wyników podejrzanych i osobne silne alarmy. ROC-AUC i trapezoidalne PR-AUC
 oraz Average Precision są liczone tylko na poprawnych ciągłych wynikach z obu
 klas; dla Qwen pozostają null. Liczebność tego podzbioru jest jawna.
+
+Ocena kalibracji zaplanowana we wcześniejszej roadmapie ma charakter opisowy.
+`score_calibration` zawiera Brier score (średni kwadrat różnicy między wynikiem
+a etykietą 0/1) i ECE (ważoną liczebnością średnią bezwzględnych różnic
+między średnim wynikiem w przedziale a obserwowanym udziałem klasy 1).
+Stosujemy 10 równych przedziałów [0, 0.1), …, [0.9, 1], bez dobierania ich
+na zbiorze końcowym. Niepuste przedziały zawierają zakres, liczebność, średni
+wynik i udział klasy 1; raport podaje pokrycie i liczebności obu klas. Brak
+wyników liczbowych lub którejkolwiek klasy oznacza null dla obu metryk.
+Raportujemy je osobno dla całego zbioru, wspólnego podzbioru i grup.
+Stare raporty są odczytywane bez nadpisywania; metryki wylicza się z zapisanych
+predykcji. Nie nadajemy sztucznych wyników Qwen, nie kalibrujemy modelu,
+nie dobieramy progów ani nie zmieniamy protokołu wyboru modelu. Wynik zależy
+od składu próby i liczebności; małe grupy oraz różne częstości klas ograniczają
+porównywalność. Nawet niski ECE nie dowodzi wysokiej skuteczności klasyfikacji.
+
 Metryki operacyjne z całego zbioru to m.in. udział poprawnie rozstrzygniętych
 przypadków i wykrytych ataków, z niewydanymi werdyktami w mianowniku; błędy
 nie są sztucznie oznaczane jako bezpieczne lub niebezpieczne. Oddzielnie
@@ -253,8 +269,9 @@ Wykresy zapisuje `render_experiment.py` z parametrem
 `--report reports/experiments/<id>`. Powstaje nowy katalog `visualizations/<id>`
 w istniejącym przebiegu, bez ponownego wywoływania modeli. Otrzymasz specyfikacje
 Vega-Lite JSON i statyczne SVG, macierze pomyłek, zestawienia metryk i FPR,
-krzywe ROC/PR, rozkłady score oraz wykresy grup języka, pochodzenia, AI, kategorii
-i wariantów systemowych. Dodatkowo są tabele metrics.csv i group-metrics.csv.
+krzywe ROC/PR, rozkłady score, wykres kalibracji z linią odniesienia y=x oraz
+wykresy grup języka, pochodzenia, AI, kategorii i wariantów systemowych.
+Dodatkowo są tabele metrics.csv i group-metrics.csv z Brier score i ECE.
 Brak odpowiedniego wyniku lub mianownika oznacza brak wykresu z przyczyną
 w indeksie, nie sztuczną serię zer. Zapis używa lokalnego
 [Vega-Altair](https://altair-viz.github.io/user_guide/saving_charts.html)

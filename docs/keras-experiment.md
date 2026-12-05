@@ -109,6 +109,14 @@ siedmiu artefaktów trafiają do katalogu final. Nie wybiera się ponownie model
 na podstawie testu. Powtórne uruchomienie dla tego samego katalogu final nie
 nadpisuje wyników. Przebieg przerwany wymaga jawnego rozstrzygnięcia metodologicznego.
 
+Raporty Keras i XGBoost zawierają również `score_calibration`: Brier score,
+ECE w 10 ustalonych przedziałach, pokrycie, liczebności klas oraz statystyki
+niepustych przedziałów. Obliczenia wykorzystują wyłącznie poprawne wyniki
+liczbowe obu klas; przy ich braku wartości metryk pozostają null.
+To ocena opisowa, wspólna z [raportami porównawczymi](comparison.md#metryki),
+także dla przedstawicieli grup. Nie zmienia zamrożonego wyboru modelu,
+progów ani kryteriów A/B/C i nie potwierdza kalibracji prawdopodobieństwa ataku.
+
 ## Diagnostyka rozwojowa
 
 evaluate_scenarios.py wykorzystuje wyłącznie istniejące przykłady z samples.
