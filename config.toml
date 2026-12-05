@@ -2,14 +2,90 @@
 url = "http://127.0.0.1:11434/api/chat"
 model = "qwen3:4b"
 timeout = 180
+metadata_timeout = 3
 context = 16384
 output_tokens = 1800
+input_reserve_tokens = 1024
 temperature = 0
+
+[keras]
+bundle = "current"
+cache_bundles = 3
+
+[xgboost]
+bundle = "current"
+cache_bundles = 2
+artifact_bytes = 67108864
+vectorizer_bytes = 16777216
+metadata_bytes = 2097152
+
+[xgboost.features]
+max_features = 20000
+min_df = 1
+ngram_max = 2
+sublinear_tf = true
+
+[xgboost.training]
+max_depths = [4, 6]
+n_estimators = 150
+learning_rate = 0.1
+cpu_threads = 4
+
+[language]
+minimum_words = 4
+minimum_letters = 20
+minimum_confidence = 0.75
+segment_limit = 12
+
+[diagnostics]
+enabled = true
+save_logs = false
+text_influence_enabled = true
+max_fragments = 30
+batch_size = 16
+log_max_bytes = 1048576
+log_backups = 3
 
 [limits]
 file_bytes = 5242880
+batch_files = 10
+batch_bytes = 15728640
+mime_parts = 128
+mime_depth = 16
 text_chars = 16000
 response_bytes = 1048576
+
+[urls]
+max_links = 100
+long_chars = 200
+encoded_segments = 8
+query_fields = 100
+
+[attachments]
+max_count = 20
+signature_bytes = 4096
+extract_max_files = 4
+extract_file_bytes = 1048576
+extract_chars = 2000
+extract_total_chars = 5000
+extract_timeout_seconds = 4
+worker_memory_bytes = 268435456
+pdf_max_pages = 10
+pdf_stream_bytes = 2097152
+pdf_object_limit = 10000
+pdf_tree_depth = 32
+zip_max_entries = 128
+zip_uncompressed_bytes = 8388608
+zip_max_ratio = 100
+xml_bytes = 1048576
+xml_depth = 64
+
+[reputation]
+max_domains = 20
+requests_per_minute = 6
+cache_entries = 256
+timeout_seconds = 5
+response_bytes = 262144
 
 [paths]
 data = "data"
@@ -22,6 +98,8 @@ max_tokens = 20000
 sequence_length = 512
 embedding_dim = 64
 hidden_units = 32
+conv_filters = 64
+conv_kernel = 3
 batch_size = 64
 epochs = 20
 patience = 3
@@ -31,6 +109,36 @@ max_per_class = 4000
 threshold_steps = 201
 grouping_features = 20000
 grouping_similarity = 0.85
+
+[experiment]
+baseline_id = "20261113T092750Z-ba0ef567"
+baseline_sha256 = "35415918d5dd9c298b522a8b487a5ae3fd71366cdfd4c17e1389dd722dcdd344"
+seeds = [42, 43, 44]
+sequence_lengths = [512, 1024, 2048]
+length_coverage = 0.95
+min_train_groups_per_class = 200
+min_evaluation_groups_per_class = 100
+grouping_batch_size = 512
+
+[corpus_profiles.real_pl]
+languages = ["pl"]
+data_origin = "real"
+
+[corpus_profiles.real_bilingual]
+languages = ["en", "pl"]
+data_origin = "real"
+
+[corpus_profiles.synthetic_en]
+languages = ["en"]
+data_origin = "synthetic"
+
+[corpus_profiles.synthetic_pl]
+languages = ["pl"]
+data_origin = "synthetic"
+
+[corpus_profiles.synthetic_bilingual]
+languages = ["en", "pl"]
+data_origin = "synthetic"
 
 [dataset]
 record = "https://zenodo.org/records/8339691"
