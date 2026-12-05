@@ -64,6 +64,14 @@ CASE_LABELS = {
 VERDICT_COLORS = {"safe": "green", "suspicious": "orange", "dangerous": "red"}
 EXPLANATION_PREVIEW_CHARS = 260
 RECOMMENDATION_PREVIEW_CHARS = 200
+RESULT_CARD_STYLE = """
+<style>
+.st-key-result-verdict, [class*="st-key-result-model-"] {
+    background-color: #191919;
+    border-radius: 0.6rem;
+}
+</style>
+"""
 
 
 def preview_text(value, limit):
@@ -122,7 +130,7 @@ def render_completeness(status, missing=()):
 
 def render_verdict(report, *, title, engine=None, status="completed", missing=()):
     result = report["analysis"]
-    with st.container(border=True):
+    with st.container(border=True, key="result-verdict", gap="xsmall"):
         st.caption(title)
         verdict, risk = st.columns([3, 1])
         with verdict:
@@ -158,13 +166,14 @@ def render_verdict(report, *, title, engine=None, status="completed", missing=()
 
 
 def render_card(name, item):
-    with st.container(border=True):
+    with st.container(border=True, key=f"result-model-{name}", gap="xsmall"):
         st.subheader(STAGE_LABELS.get(name, name))
         if item["status"] == "success":
             st.markdown(f"**{verdict_text(item['verdict'])}**")
-            st.caption(f"Ryzyko: {LABELS[item['risk']]} · {item['seconds']:.2f} s")
+            stats = f"Ryzyko: {LABELS[item['risk']]} · {item['seconds']:.2f} s"
             if item.get("score") is not None:
-                st.caption(f"Wynik: {item['score']:.3f}")
+                stats += f" · Wynik: {item['score']:.3f}"
+            st.caption(stats)
             if note := artifact_note(item.get("report") or {}):
                 st.caption(note)
         else:
@@ -505,7 +514,7 @@ def render_comparison(report, mail, key, details=None, aggregate=None):
     st.subheader("Porównanie niezależnych modeli")
     render_cards(report["results"])
     agreement = report["agreement"]
-    with st.container(border=True):
+    with st.container(border=True, key="result-verdict", gap="xsmall"):
         st.metric(
             "Zgodność werdyktów",
             "Nieustalona" if agreement is None else "Tak" if agreement else "Nie",
@@ -545,7 +554,7 @@ def render_decision(report, mail, key, details=None, aggregate=None):
             missing=report.get("missing_stages", []),
         )
     else:
-        with st.container(border=True):
+        with st.container(border=True, key="result-verdict", gap="xsmall"):
             st.caption(title)
             st.header("Brak końcowego werdyktu")
             render_completeness("incomplete")

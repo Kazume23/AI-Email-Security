@@ -12,6 +12,7 @@ from ai_email_security.reputation import NOTICE
 from ai_email_security.ui_progress import AnalysisProgress, render_saved_progress
 from ai_email_security.ui_results import (
     ENGINE_LABELS,
+    RESULT_CARD_STYLE,
     artifact_note,
     render_error_diagnostics,
     render_report,
@@ -272,6 +273,7 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
     )
     result_slot = st.container()
     progress_slot = st.container()
+    details_slot = st.container()
     with st.container(border=True):
         kind, content, fingerprint, ready = read_input()
         submitted = st.button(
@@ -281,7 +283,6 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
             key="analyze",
             width=180,
         )
-    details_slot = st.container()
 
     message_key = (kind, fingerprint)
     request_key = (
@@ -384,6 +385,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+st.html(RESULT_CARD_STYLE)
 st.title("AI Email Security")
 st.caption("Lokalna analiza zagrożeń w wiadomościach • PL / EN")
 if st.session_state.get("workspace-view") == "statistics":

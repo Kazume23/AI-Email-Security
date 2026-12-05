@@ -1,10 +1,55 @@
 # Interfejs panelu analizy — weryfikacja przebudowy
 
+## Druga iteracja: panel minimalistyczny (2026-12-06)
+
+Na `master` pozostają dwa widoki: Analiza wiadomości oraz Badania i
+porównania. Ten drugi zawiera pięć zakładek (w tym Eksperymenty i wykresy).
+Ustawienia, stan dostępności silników i opcjonalna reputacja domen są
+zwinięte w panelu bocznym.
+
+- Najpierw widać decyzję końcową, ryzyko, skrócone uzasadnienie, zalecenie
+  i kompletność analizy. Karty Keras, XGBoost i Qwen pokazują wyniki
+  niezależne, bez sztucznego wyniku dla niedostępnego silnika.
+- Przebieg analizy pokazuje aktualny etap, ostatnie zakończone etapy
+  i rzeczywisty czas. Po zakończeniu pełna tabela zdarzeń jest zwinięta.
+- Szczegóły modeli, techniczna analiza, diagnostyka (w tym jawnie
+  uruchamiany wpływ fragmentów), surowy JSON i ograniczenia są dostępne
+  po rozwinięciu. Dane raportu pozostają niezmienione.
+- Przegląd eksperymentu zawiera najważniejsze metryki; pełne metryki,
+  mianowniki, przypadki, wykresy i eksporty pozostają dostępne. Raporty
+  demonstracyjne są nadal wyraźnie oznaczone.
+- Wyniki i wybór szczegółów są pamiętane osobno dla zakresu analizy
+  bieżącej wiadomości. Zmiana wiadomości lub konfiguracji unieważnia
+  odpowiedni wynik. Nawigacja i pobranie JSON nie uruchamiają modeli.
+
+Weryfikacja:
+
+- 167 testów projektu, w tym 27 testów UI i stanu, oraz `ruff check .`,
+  `ruff format --check .` i `pip check`.
+- W odizolowanej przeglądarce sprawdzono 8 stanów: ekran początkowy,
+  postęp, sukces, rozwinięte szczegóły, częściową awarię, tryb badawczy,
+  eksperymenty i widok 760 px. Użyto kontrolowanych neutralnych atrap
+  i demonstracyjnego raportu technicznego; nie są to pomiary skuteczności.
+- Jeden rzeczywisty przebieg UI (przed końcowym dopracowaniem odstępów
+  i tła kart): Keras i niezależny Qwen — sukces, końcowy Qwen — sukces,
+  brak artefaktu XGBoost — niedostępność. Status `limited`, 72,84 s.
+  Potwierdzono powrót do tego samego raportu i wyboru szczegółów.
+  To pojedyncza próba, nie test wydajności ani skuteczności.
+- SHA-256 wszystkich 12 lokalnych plików modeli i wskaźników oraz
+  manifestu danych rozwojowych są zgodne ze stanem przed zmianami.
+  README jest pusty. Nie zmieniono analizy serwerowej, raportów,
+  danych, progów ani zależności.
+
+Uruchom w PyCharm `run_demo.py` (zatrzymaj poprzednią instancję przed
+restartem, aby wczytać motyw).
+
+## Pierwsza iteracja (historyczny stan przed uproszczeniem)
+
 Wdrożenie na głównej gałęzi `master`, po wcześniejszym scaleniu `keras` przez
 PR #1. Nie zmieniono parsera EML, progów, architektury modeli, danych, formatu
 raportów ani aktywnych artefaktów. README pozostaje pusty.
 
-## Organizacja panelu
+### Organizacja panelu
 
 - `app.py`: nawigacja między analizą, trybem badawczym i wynikami eksperymentów;
   zakładki badawcze, wejście EML/tekst/pakiet, ustawienia w panelu bocznym.
@@ -40,7 +85,7 @@ detektor języka dla uzasadnienia i zalecenia; przy wykryciu EN lub tekstu
 mieszanego informuje o ograniczeniu. Nie tłumaczy, nie tworzy zastępczego
 uzasadnienia i nie uruchamia ponownie Qwen. Rozpoznanie języka jest szacunkiem.
 
-## Stan sesji
+### Stan sesji
 
 Wyniki są pamiętane osobno dla używanego widoku i bieżącej konfiguracji
 analizy tej samej wiadomości. Wyjście do statystyk lub przełączenie zakładki
@@ -50,7 +95,7 @@ pliki zachowujemy wyłącznie w bieżącej sesji i granicach limitów; zachowany
 wybór można usunąć. Pobrania nie wywołują ponownego przebiegu aplikacji.
 Analiza wpływu fragmentów pozostaje jawnie uruchamianą, dodatkową operacją.
 
-## Wyniki weryfikacji
+### Wyniki weryfikacji
 
 - Pełny lokalny zestaw: 164/164 testów; `ruff check`, `ruff format --check`
   i `pip check` poprawne. Testy obejmują trzy typy wejścia, sukces, częściową

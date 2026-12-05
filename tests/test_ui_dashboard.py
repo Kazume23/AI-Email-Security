@@ -30,6 +30,17 @@ def start_pasted():
 
 
 class DashboardTests(unittest.TestCase):
+    def test_primary_view_has_only_two_navigation_options_and_closed_settings(self):
+        app = start_app()
+        self.assertFalse(app.exception)
+        self.assertEqual(
+            app.sidebar.radio(key="workspace-view").options,
+            ["Analiza wiadomości", "Badania i porównania"],
+        )
+        self.assertEqual([item.label for item in app.expander], ["Ustawienia"])
+        self.assertFalse(app.expander[0].proto.expanded)
+        self.assertTrue(app.button(key="analyze").disabled)
+
     def test_preview_is_bounded_and_does_not_replace_original(self):
         original = (
             "A routine meeting announcement with the schedule for tomorrow. " * 20
@@ -195,3 +206,53 @@ class DashboardTests(unittest.TestCase):
             )
             self.assertFalse(app.status[0].proto.expanded)
             self.assertTrue(app.error)
+
+    def test_partial_dashboard_has_one_warning_and_preserves_full_explanation(self):
+        result = {
+            **SAFE,
+            "explanation": (
+                "A routine message about a scheduled internal meeting. " * 25
+            ).strip(),
+        }
+        with (
+            patch(
+                "ai_email_security.keras_client.analyze_with_keras",
+                return_value=(SAFE, {"model": "fixture-keras"}),
+            ) as keras,
+            patch(
+                "ai_email_security.xgboost_client.analyze_with_xgboost",
+                side_effect=EngineUnavailable(code="xgboost_model_unavailable"),
+            ),
+            patch("ai_email_security.analyzer.analyze_with_model", return_value=SAFE),
+            patch(
+                "ai_email_security.pipeline.call_model", return_value=result
+            ) as final,
+        ):
+            app = start_pasted()
+            app.button(key="analyze").click().run()
+            self.assertFalse(app.exception)
+            report = app.session_state["report"]
+            original = json.dumps(report, ensure_ascii=False, sort_keys=True)
+            self.assertEqual(report["status"], "limited")
+            self.assertEqual(
+                report["final"]["report"]["analysis"]["explanation"],
+                result["explanation"],
+            )
+            self.assertEqual(len(app.warning), 1)
+            self.assertIn("XGBoost", app.warning[0].value)
+            self.assertFalse(app.error)
+            self.assertTrue(any("Niedostępny" in item.value for item in app.markdown))
+            self.assertTrue(any(item.value.endswith("…") for item in app.text))
+            self.assertIn(result["explanation"], [item.value for item in app.text])
+            app.selectbox(key="analysis-user-detail-model").select("xgboost").run()
+            self.assertTrue(app.error)
+            self.assertFalse(app.exception)
+            self.assertEqual(len(app.warning), 1)
+            self.assertEqual(
+                json.dumps(
+                    app.session_state["report"], ensure_ascii=False, sort_keys=True
+                ),
+                original,
+            )
+            keras.assert_called_once()
+            final.assert_called_once()
