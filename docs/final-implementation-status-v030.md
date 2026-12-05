@@ -231,3 +231,15 @@ zamrożonego testu nie służą do strojenia; kolejna wersja badawcza wymaga odr
 oceny. Zależne od dostępu zewnętrzna weryfikacja reputacji i rozszerzony wariant
 XGBoost z metadanymi pozostają warunkowe. Nie ma zatwierdzonego nowego korpusu,
 nowego aktywnego modelu ani wydania 1.0.0.
+
+## Nowe dane kandydackie — 5 grudnia 2026
+
+Pozyskano oryginalne wydanie PhishPLENS (CC BY 4.0), zweryfikowano sumę
+kontrolną, zgodność 755 plików i etykiet oraz przygotowano lokalne rekordy
+PL/EN. Audyt grupowy względem danych historycznych pozostawił 433 unikalne
+rzeczywiste wiadomości obu klas. Spam i autorskie legalne kontrole są
+oddzielone. Pełny [audyt danych](data-audit-v030.md)
+podaje rzeczywiste liczebności i ścieżki lokalne. Jest to nowy materiał
+kandydacki, nie zatwierdzony podział: nie spełnia minimów liczby grup,
+szczególnie legalnych. Wciąż nie ma podstawy do właściwego treningu B/C
+i XGBoost ani końcowej oceny na niezależnym korpusie.

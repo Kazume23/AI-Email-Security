@@ -165,3 +165,79 @@ języka, praw do poszczególnych źródeł i rozłączności rodzin, ale nie zas
 rzeczywistej próby EN/PL. Warunkiem dalszego właściwego treningu pozostaje
 uzyskanie zweryfikowanego korpusu obu klas i niezależnej próby zgodnie z
 protokołem. Nie aktywowano żadnego nowego modelu.
+
+## PhishPLENS — nowy korpus PL/EN, 5 grudnia 2026
+
+[Oficjalne wydanie PhishPLENS 1.0](https://doi.org/10.5281/zenodo.23579138),
+22.10.2026, Aleksandra Rząca, Wojciech Matuszyński, Łukasz Faber, Kamil Faber;
+licencja CC BY 4.0. Opis wydawcy wskazuje pseudonimizowaną pocztę uczelnianą,
+zgłoszenia incydentów z lat 2022–2026, prywatne skrzynki studentów i kontrolne
+wiadomości legalne napisane przez autorów. Zabezpieczone EML zachowują wybrane
+nagłówki i metadane; według wydawcy usunięto złośliwe adresy i załączniki.
+
+Pobrano oryginalny `PhishPLENS.zip` (13 148 767 bajtów). Zgodność z rekordem
+Zenodo: MD5 `fb52a20ae6de88d8fd0487874977bfc3`; SHA-256
+`0074fea6e653a280ba826e4a1b635687b96ec3bfd0d9294fe60e20a0d6e9f83e`.
+Wersja archiwum zawiera **755**, nie 787 plików EML. Wszystkie 755 mają dokładnie
+jedną pasującą etykietę; brak nieopisanych plików i powtórzonych identyfikatorów
+w obrębie źródła. Nie potwierdzono przyczyny różnicy 32 wiadomości w private.
+Raportujemy faktyczną zawartość pliku, a nie liczebności z opisu.
+
+| Źródło według plików | Ham | Phishing | Spam | Razem |
+| --- | ---: | ---: | ---: | ---: |
+| university | 79 | 334 | 82 | 495 |
+| private | 56 | 43 | 50 | 149 |
+| crafted — kontrolne, nie rzeczywiste | 111 | 0 | 0 | 111 |
+| Razem | 246 | 377 | 132 | 755 |
+
+Importer korzysta z istniejącego parsera EML, bez ekstrakcji treści
+załączników i bez odwiedzania linków. Zachowuje deklarowany język, oryginalną
+etykietę, źródło, pochodzenie oraz identyfikator i hash pliku. Etykieta spam
+pozostaje nieznana dla klasyfikatora binarnego i nie trafia do treningu; tekst
+uczestniczy w kontroli grup. Crafted to osobny zbiór kontrolny wyłącznie
+legalnych wiadomości; nie jest dopuszczany do profili rzeczywistej poczty.
+Nie używamy adnotacji sugerujących werdykt jako cech wejściowych modelu.
+
+Odrzucono 20 wiadomości w innych językach oraz 62 pliki z powodu błędu parsera
+bądź limitu aplikacji. Po odczycie zapisano 563 wiadomości rzeczywiste
+(w tym 116 spamów) i oddzielnie 110 autorskich kontroli PL. Po grupowaniu,
+kontroli całego historycznego korpusu, usunięciu sprzecznych grup i duplikatów
+audyt `real_bilingual` zwrócił 433 unikalne, binarnie oznaczone wiadomości.
+
+| Język rzeczywistych wiadomości | Legalne wiadomości | Phishingowe wiadomości | Grupy legalne | Grupy phishingu |
+| --- | ---: | ---: | ---: | ---: |
+| EN | 62 | 111 | 62 | 105 |
+| PL | 48 | 212 | 47 | 185 |
+
+Łącznie 395 grup po scaleniu między językami. W audycie dwujęzycznym jeden
+rekord nakładał się grupowo na historyczny korpus; audyt EN nie wykazał
+takiego nakładania. Osobne audyty EN A/B/C i PL dały te same liczebności grup
+dla wskazanych języków. Nie deklarujemy niezależności kampanii: wydanie nie
+zawiera ich identyfikatorów.
+
+Pliki są lokalne i ignorowane przez Git:
+
+- `data/candidates/23579138/PhishPLENS.zip` — oryginalne wydanie.
+- `data/candidates/23579138/imports/20261205T153115Z-13e2ef18/` — rozdzielone
+  źródła i języki JSONL, `import-audit.json` oraz trzy manifesty kandydatów.
+- `data/research/real_bilingual/20261205T153115Z-aa6c0447/audit.json` — audyt PL/EN.
+- `data/research/real_pl/20261205T153151Z-aaf44d43/audit.json` — audyt PL.
+- `data/v030/prepared/20261205T153256Z-4268bd18/audit.json` — audyt EN A/B/C.
+
+Odtworzenie: uruchom `import_phishplens.py --archive data/candidates/23579138/PhishPLENS.zip`,
+następnie `prepare_corpus.py --profile real_bilingual --candidates <katalog-importu>/candidates-real-bilingual.json`
+albo `prepare_experiment.py --candidates <katalog-importu>/candidates-real-en.json`.
+Każdy przebieg tworzy nowy katalog. Manifesty mają status audytu, a role
+źródeł są wstępne. Nie zmieniono protokołu, nie uruchomiono treningu ani
+nie użyto danych do wyboru modelu. Jest to wartościowe, zweryfikowane pod
+względem integralności źródło kandydackie; rozbieżność opisu i plików,
+niezależność i liczebności wymagają rozstrzygnięcia wraz z dodatkowymi
+źródłami. Nawet przy przeznaczeniu całego zbioru na niezależny test brakowałoby
+co najmniej 38 grup legalnych EN i 53 PL do dotychczasowych minimów.
+
+Dodatkowo sprawdzono rekordy DataCite, w tym [AIGPED](https://doi.org/10.5281/zenodo.24487402)
+(legalna poczta Enron, sztuczne przykłady tylko po stronie phishingu),
+[korpus wielojęzyczny UiA](https://doi.org/10.17632/6yv6nhk92n.1)
+(EN oraz tłumaczenia NO/AR; nieustalone źródło tekstów bazowych) i
+[zbiór IEEE DataPort](https://doi.org/10.21227/zfgn-8h52) (agregacja wcześniejszych
+korpusów). Nie zastępują PhishPLENS ani zaakceptowanych niezależnych danych.
