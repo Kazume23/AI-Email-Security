@@ -243,3 +243,12 @@ podaje rzeczywiste liczebności i ścieżki lokalne. Jest to nowy materiał
 kandydacki, nie zatwierdzony podział: nie spełnia minimów liczby grup,
 szczególnie legalnych. Wciąż nie ma podstawy do właściwego treningu B/C
 i XGBoost ani końcowej oceny na niezależnym korpusie.
+
+## Zbiór rozwojowy — 5 grudnia 2026
+
+Uzupełniono klasę legalną poprzez Panza, wybraną część MeAJOR i osobno oznaczone
+dane syntetyczne PL. Dostępny jest [gotowy podział rozwojowy](development-data.md)
+PL/EN: 4314 przykładów treningowych i 111 walidacyjnych, bez podziału końcowego.
+Oba skrypty treningowe obsługują `--development` i zapisują odrębne artefakty,
+których nie można potraktować jako zamrożonego wyboru badawczego. Nie zmieniono
+formalnych warunków A/B/C ani dodatkowych profili. Nie aktywowano nowego modelu.

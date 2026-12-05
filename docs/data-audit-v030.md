@@ -241,3 +241,16 @@ Dodatkowo sprawdzono rekordy DataCite, w tym [AIGPED](https://doi.org/10.5281/ze
 (EN oraz tłumaczenia NO/AR; nieustalone źródło tekstów bazowych) i
 [zbiór IEEE DataPort](https://doi.org/10.21227/zfgn-8h52) (agregacja wcześniejszych
 korpusów). Nie zastępują PhishPLENS ani zaakceptowanych niezależnych danych.
+
+## Uzupełnienie klasy legalnej i podział rozwojowy — 5 grudnia 2026
+
+Pozyskano 526 nowych rzeczywistych wiadomości Panza, zaimportowano 3000
+legalnych rekordów MeAJOR oraz 372 polskie syntetyczne maile formalne.
+Zweryfikowano wersje, uprawnienia, sumy plików i odtwarzalność importu. Po
+kontroli grup wraz z PhishPLENS i historią dostępnych jest 4330 nowych
+tekstów obu klas. Przygotowano lokalny rozłączny zbiór rozwojowy: 4314
+zbalansowanych przykładów treningowych i 111 rzeczywistych walidacyjnych.
+Keras i XGBoost mogą go użyć w jawnym trybie `--development`. Szczegóły,
+ograniczenia i polecenia w [development-data.md](development-data.md).
+Syntetyczna i jednoklasowa suplementacja pozostaje wyłącznie treningowa;
+nie zmienia zamrożonego protokołu badawczego ani testu niezależnego.
