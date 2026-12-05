@@ -11,7 +11,7 @@ def start_app(*, research=False):
         str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=20
     ).run()
     if research:
-        app.radio[0].set_value("research").run()
+        app.sidebar.radio(key="workspace-view").set_value("research").run()
     return app
 
 
@@ -41,7 +41,7 @@ class UITests(unittest.TestCase):
             "ai_email_security.keras_client.selected_bundle", return_value="previous"
         ) as selected:
             app = start_app(research=True)
-            app.selectbox[0].select("keras").run()
+            app.sidebar.selectbox(key="engine").select("keras").run()
             app.session_state["report"] = {"placeholder": "old result"}
             selected.return_value = "next"
             app.run()
@@ -72,23 +72,23 @@ class UITests(unittest.TestCase):
         ):
             report = compare(b"Subject: demo\n\nHello")
         app = start_app(research=True)
-        app.selectbox[0].select("compare").run()
+        app.sidebar.selectbox(key="engine").select("compare").run()
         app.session_state["report"] = report
         app.run()
         self.assertFalse(app.exception)
         self.assertTrue(app.error)
         self.assertIn("Keras", [item.value for item in app.subheader])
         self.assertTrue(app.get("download_button"))
-        app.selectbox[0].select("qwen").run()
+        app.sidebar.selectbox(key="engine").select("qwen").run()
         self.assertNotIn("report", app.session_state)
 
     def test_start_page(self):
         app = start_app()
         self.assertFalse(app.exception)
         self.assertEqual(app.title[0].value, "AI Email Security")
-        self.assertEqual(app.radio[0].value, "user")
-        self.assertFalse(app.checkbox[0].value)
-        self.assertTrue(app.button[0].disabled)
+        self.assertEqual(app.sidebar.radio(key="workspace-view").value, "user")
+        self.assertFalse(app.sidebar.checkbox(key="reputation").value)
+        self.assertTrue(app.button(key="analyze").disabled)
 
     def test_report_display(self):
         app = start_app(research=True)
@@ -125,10 +125,10 @@ class UITests(unittest.TestCase):
             patch("ai_email_security.pipeline.call_model", return_value=VALID),
         ):
             app = start_app()
-            app.radio[1].set_value("pasted").run()
+            app.radio(key="message-kind").set_value("pasted").run()
             app.text_input[0].set_value("Meeting").run()
             app.text_area[0].set_value("We meet tomorrow.").run()
-            app.button[0].click().run()
+            app.button(key="analyze").click().run()
             self.assertFalse(app.exception)
             report = app.session_state["report"]
             self.assertEqual(report["schema_version"], "layered-v1")
@@ -183,8 +183,8 @@ class UITests(unittest.TestCase):
             ) as influence,
         ):
             app = start_app(research=True)
-            app.selectbox[0].select("keras").run()
-            app.selectbox[1].select("test-bundle").run()
+            app.sidebar.selectbox(key="engine").select("keras").run()
+            app.sidebar.selectbox(key="bundle-keras").select("test-bundle").run()
             app.file_uploader[0].set_value(
                 (
                     "meeting.eml",
@@ -192,7 +192,7 @@ class UITests(unittest.TestCase):
                     "message/rfc822",
                 )
             ).run()
-            app.button[0].click().run()
+            app.button(key="analyze").click().run()
             self.assertFalse(app.exception)
             self.assertEqual(app.session_state["report"]["model"], "test-bundle")
             self.assertEqual(model.call_args.args[1], "test-bundle")
@@ -206,7 +206,7 @@ class UITests(unittest.TestCase):
             self.assertEqual(influence.call_args.args[1:], ("test-bundle", 0.6))
             self.assertEqual(influence.call_args.kwargs["expected_hash"], "a" * 64)
             parser.assert_called_once()
-            app.checkbox[0].set_value(True).run()
+            app.sidebar.checkbox(key="reputation").set_value(True).run()
             self.assertNotIn("report", app.session_state)
 
     def test_bad_input_displays_actual_failed_stage(self):
@@ -215,7 +215,7 @@ class UITests(unittest.TestCase):
             app.file_uploader[0].set_value(
                 ("invalid.eml", b"no headers", "message/rfc822")
             ).run()
-            app.button[0].click().run()
+            app.button(key="analyze").click().run()
         self.assertFalse(app.exception)
         engine.assert_not_called()
         self.assertEqual(app.session_state["progress_status"], "incomplete")
@@ -232,7 +232,7 @@ class UITests(unittest.TestCase):
             "ai_email_security.pipeline.call_model", return_value=VALID
         ) as model:
             app = start_app(research=True)
-            app.selectbox[0].select("agents").run()
+            app.sidebar.selectbox(key="engine").select("agents").run()
             app.file_uploader[0].set_value(
                 (
                     "meeting.eml",
@@ -240,7 +240,7 @@ class UITests(unittest.TestCase):
                     "message/rfc822",
                 )
             ).run()
-            app.button[0].click().run()
+            app.button(key="analyze").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(model.call_count, 3)
         self.assertEqual(app.session_state["report"]["schema_version"], "multiagent-v1")
@@ -264,7 +264,7 @@ class UITests(unittest.TestCase):
             patch("ai_email_security.pipeline.call_model", return_value=VALID) as final,
         ):
             app = start_app()
-            app.radio[1].set_value("batch").run()
+            app.radio(key="message-kind").set_value("batch").run()
             self.assertTrue(app.file_uploader[0].accept_multiple_files)
             app.file_uploader[0].set_value(
                 [
@@ -281,7 +281,7 @@ class UITests(unittest.TestCase):
                     ),
                 ]
             ).run()
-            app.button[0].click().run()
+            app.button(key="analyze").click().run()
         self.assertFalse(app.exception)
         report = app.session_state["report"]
         self.assertEqual(report["schema_version"], "batch-v1")
@@ -301,7 +301,7 @@ class UITests(unittest.TestCase):
         self.assertTrue(
             any("zbiorczy" in item.proto.label for item in app.get("download_button"))
         )
-        app.selectbox[0].select(1).run()
+        app.selectbox(key="main-case").select(1).run()
         self.assertFalse(app.exception)
         self.assertTrue(app.error)
         app.file_uploader[0].clear().run()
@@ -325,7 +325,7 @@ class UITests(unittest.TestCase):
             ):
                 app = start_app(research=True)
                 app.session_state["report"] = {"placeholder": "old"}
-                app.radio[1].set_value("statistics").run()
+                app.sidebar.radio(key="workspace-view").set_value("statistics").run()
                 self.assertFalse(app.exception)
                 self.assertNotIn("report", app.session_state)
                 self.assertTrue(
@@ -363,7 +363,7 @@ class UITests(unittest.TestCase):
                 return_value=Path(temporary),
             ):
                 app = start_app(research=True)
-                app.radio[1].set_value("statistics").run()
+                app.sidebar.radio(key="workspace-view").set_value("statistics").run()
                 self.assertFalse(app.exception)
                 self.assertTrue(
                     any("Brak zapisanych raportów" in item.value for item in app.info)

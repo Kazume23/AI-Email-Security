@@ -6,7 +6,7 @@ import streamlit as st
 from ai_email_security.analyzer import ENGINES
 from ai_email_security.config import SETTINGS
 from ai_email_security.eml_reader import InputError
-from ai_email_security.ollama_client import error_details
+from ai_email_security.ollama_client import MODEL, error_details
 from ai_email_security.reporting import report_status
 from ai_email_security.reputation import NOTICE
 from ai_email_security.ui_progress import AnalysisProgress, render_saved_progress
@@ -18,13 +18,22 @@ from ai_email_security.ui_results import (
 from ai_email_security.ui_workflow import (
     CONFIGURED,
     available_bundles,
-    requested_bundle,
+    configured_bundles,
+    probe_engine,
     run_batch,
     run_one,
 )
 
 
-def choose_models(engine, research, compared):
+VIEWS = {
+    "user": "Analiza wiadomości",
+    "research": "Tryb badawczy",
+    "statistics": "Wyniki eksperymentów",
+}
+HEALTH_COLORS = {"available": "green", "unavailable": "orange", "unchecked": "gray"}
+
+
+def choose_models(engine, research, compared, configured):
     used = (
         compared
         if engine == "compare"
@@ -36,34 +45,92 @@ def choose_models(engine, research, compared):
     for model in ("keras", "xgboost"):
         if model not in used:
             continue
-        configured = requested_bundle(model)
+        current = configured[model]
         if research:
             artifacts = available_bundles(model)
             choice = st.selectbox(
                 f"Artefakt {ENGINE_LABELS[model]}",
                 [CONFIGURED, *artifacts],
-                format_func=lambda value, current=configured: (
-                    f"Z konfiguracji: {current or 'brak'}"
-                    if value == CONFIGURED
-                    else value
-                ),
+                format_func=lambda value: "Z konfiguracji"
+                if value == CONFIGURED
+                else value,
                 key=f"bundle-{model}",
             )
             if choice != CONFIGURED:
                 bundles[model] = choice
-        identities[model] = bundles.get(model, configured)
-        st.caption(
-            f"Wybrany artefakt {ENGINE_LABELS[model]}: {identities[model] or 'brak dostępnego wskazania'}."
-        )
-    if "keras" in used:
-        st.info(
-            "Historyczny model Keras wykazywał nadmierną liczbę alarmów. Jakość nowych wersji wymaga niezależnej ewaluacji."
-        )
-    if "xgboost" in used and not identities.get("xgboost"):
-        st.caption(
-            "XGBoost wymaga wytrenowanego, zgodnego artefaktu. Brak modelu nie blokuje pozostałych etapów."
-        )
+        identities[model] = bundles.get(model, current)
+        st.caption(f"{ENGINE_LABELS[model]}: {identities[model] or 'brak wskazania'}")
     return bundles, identities
+
+
+def render_engine_status(identities):
+    st.sidebar.subheader("Silniki analizy")
+    identity = {**identities, "qwen": MODEL}
+    checks = st.session_state.setdefault("engine_checks", {})
+    if st.sidebar.button("Sprawdź silniki", key="check-engines", width="stretch"):
+        with st.sidebar, st.spinner("Sprawdzanie dostępności…"):
+            for name in ("qwen", "keras", "xgboost"):
+                checks[name] = (
+                    identity.get(name),
+                    *probe_engine(name, identity.get(name)),
+                )
+    for name in ("qwen", "keras", "xgboost"):
+        selected = identity.get(name)
+        checked = checks.get(name)
+        if checked and checked[0] == selected:
+            status, description = checked[1:]
+        elif selected:
+            status, description = "unchecked", "Nie sprawdzono"
+        else:
+            status, description = "unavailable", "Brak wskazania artefaktu"
+        st.sidebar.markdown(f":{HEALTH_COLORS[status]}[●] **{ENGINE_LABELS[name]}**")
+        st.sidebar.caption(description)
+    st.sidebar.caption("Sprawdzenie nie uruchamia analizy wiadomości.")
+
+
+def analysis_settings(research, configured):
+    compared = tuple(ENGINES)
+    with st.sidebar.expander("Ustawienia analizy", expanded=research):
+        engine = (
+            st.selectbox(
+                "Silnik analizy",
+                tuple(ENGINE_LABELS),
+                format_func=ENGINE_LABELS.get,
+                key="engine",
+            )
+            if research
+            else "layered"
+        )
+        if engine == "compare":
+            compared = tuple(
+                st.multiselect(
+                    "Porównywane silniki",
+                    tuple(ENGINES),
+                    default=list(ENGINES),
+                    format_func=ENGINE_LABELS.get,
+                    key="compared-engines",
+                )
+            )
+        bundles, identities = choose_models(engine, research, compared, configured)
+        reputation = st.checkbox(
+            "Sprawdź reputację domen (Google Safe Browsing)",
+            value=False,
+            help=NOTICE,
+            key="reputation",
+        )
+        if reputation:
+            st.caption(NOTICE)
+        diagnostics = SETTINGS.get("diagnostics", {})
+        st.caption(
+            "Diagnostyka Keras: "
+            + ("włączona" if diagnostics.get("enabled", True) else "wyłączona")
+        )
+        st.caption(
+            "Zapis diagnostyki: "
+            + ("lokalny" if diagnostics.get("save_logs") is True else "wyłączony")
+        )
+    render_engine_status({**configured, **identities})
+    return engine, compared, bundles, identities, reputation
 
 
 def read_input():
@@ -76,9 +143,12 @@ def read_input():
             "batch": "Wiele EML",
         }[value],
         horizontal=True,
+        key="message-kind",
     )
     if kind == "eml":
-        uploaded = st.file_uploader("Wiadomość e-mail (maks. 5 MB)", type=["eml"])
+        uploaded = st.file_uploader(
+            "Wiadomość e-mail (maks. 5 MB)", type=["eml"], key="message-eml"
+        )
         content = uploaded.getvalue() if uploaded else None
         fingerprint = hashlib.sha256(content).hexdigest() if content else None
         ready = bool(content)
@@ -88,14 +158,17 @@ def read_input():
             f"Maksymalnie {limits['batch_files']} EML, po 5 MB i łącznie {limits['batch_bytes'] // (1024 * 1024)} MB. Wiadomości analizowane są kolejno."
         )
         files = st.file_uploader(
-            "Wiadomości e-mail", type=["eml"], accept_multiple_files=True
+            "Wiadomości e-mail",
+            type=["eml"],
+            accept_multiple_files=True,
+            key="message-batch",
         )
         content = tuple(uploaded.getvalue() for uploaded in files)
         fingerprint = tuple(hashlib.sha256(raw).hexdigest() for raw in content)
         ready = bool(content)
     else:
-        subject = st.text_input("Temat")
-        body = st.text_area("Treść wiadomości", height=220)
+        subject = st.text_input("Temat", key="message-subject")
+        body = st.text_area("Treść wiadomości", height=150, key="message-body")
         content = (subject, body)
         ready = bool(subject.strip() or body.strip())
         fingerprint = hashlib.sha256(
@@ -115,57 +188,46 @@ def clear_results():
         st.session_state.pop(key, None)
 
 
-st.set_page_config(page_title="AI Email Security", page_icon="✉️")
+st.set_page_config(
+    page_title="AI Email Security",
+    page_icon="✉️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 st.title("AI Email Security")
-st.caption("Angielskie i polskie wiadomości • lokalna analiza Qwen / Keras / XGBoost")
-mode = st.radio(
-    "Tryb pracy",
-    ("user", "research"),
-    horizontal=True,
-    format_func=lambda value: {"user": "Użytkownik", "research": "Badawczy"}[value],
+st.caption("Lokalna analiza zagrożeń w wiadomościach • PL / EN")
+mode = st.sidebar.radio(
+    "Widok",
+    tuple(VIEWS),
+    format_func=VIEWS.get,
+    key="workspace-view",
 )
 research = mode == "research"
-if research:
-    section = st.radio(
-        "Obszar badawczy",
-        ("analysis", "statistics"),
-        horizontal=True,
-        format_func=lambda value: {
-            "analysis": "Analiza wiadomości",
-            "statistics": "Wyniki eksperymentów",
-        }[value],
-    )
-    if section == "statistics":
-        from ai_email_security.ui_research import render_research
+configured = configured_bundles()
+if mode == "statistics":
+    from ai_email_security.ui_research import render_research
 
-        clear_results()
-        st.session_state.pop("request_key", None)
-        render_research()
-        st.stop()
+    render_engine_status(configured)
+    clear_results()
+    st.session_state.pop("request_key", None)
+    render_research()
+    st.stop()
 st.session_state.pop("research_view_cache", None)
-compared = tuple(ENGINES)
-if research:
-    engine = st.selectbox(
-        "Silnik analizy", tuple(ENGINE_LABELS), format_func=ENGINE_LABELS.get
+st.header(VIEWS[mode])
+engine, compared, bundles, identities, reputation = analysis_settings(
+    research, configured
+)
+result_slot = st.container()
+progress_slot = st.container()
+with st.container(border=True):
+    kind, content, fingerprint, ready = read_input()
+    submitted = st.button(
+        "Analizuj",
+        disabled=not ready or (engine == "compare" and not compared),
+        type="primary",
+        key="analyze",
+        width="stretch",
     )
-    if engine == "compare":
-        compared = tuple(
-            st.multiselect(
-                "Porównywane silniki",
-                tuple(ENGINES),
-                default=list(ENGINES),
-                format_func=ENGINE_LABELS.get,
-            )
-        )
-else:
-    engine = "layered"
-    st.write(
-        "Pełna analiza: informacje techniczne, dostępne klasyfikatory, niezależny Qwen i końcowa decyzja Qwen."
-    )
-bundles, identities = choose_models(engine, research, compared)
-kind, content, fingerprint, ready = read_input()
-st.caption(NOTICE)
-reputation = st.checkbox("Sprawdź reputację domen (Google Safe Browsing)", value=False)
 
 request_key = (
     mode,
@@ -180,14 +242,10 @@ if st.session_state.get("request_key") != request_key:
     clear_results()
 st.session_state["request_key"] = request_key
 
-submitted = st.button(
-    "Analizuj",
-    disabled=not ready or (engine == "compare" and not compared),
-    type="primary",
-)
 if submitted:
     clear_results()
-    progress = AnalysisProgress()
+    with progress_slot:
+        progress = AnalysisProgress()
     try:
         options = dict(
             bundles=bundles,
@@ -217,32 +275,33 @@ if submitted:
         st.session_state["progress_status"] = status
         progress.finish(status)
 elif st.session_state.get("progress_events"):
-    render_saved_progress(
-        st.session_state["progress_events"], st.session_state["progress_status"]
-    )
+    with progress_slot:
+        render_saved_progress(
+            st.session_state["progress_events"], st.session_state["progress_status"]
+        )
 
-error = st.session_state.get("analysis_error")
-if error:
-    st.error(f"Analiza nie została ukończona. {error['message']} ({error['code']})")
-    if research:
-        render_error_diagnostics(engine, error)
+with result_slot:
+    error = st.session_state.get("analysis_error")
+    if error:
+        st.error(f"Analiza nie została ukończona. {error['message']} ({error['code']})")
+        if research:
+            render_error_diagnostics(engine, error)
+    report = st.session_state.get("report")
+    if report:
+        render_report(
+            report,
+            st.session_state.get("prepared_mail"),
+            "main",
+            engine,
+            research=research,
+        )
 
-report = st.session_state.get("report")
-if report:
-    render_report(
-        report, st.session_state.get("prepared_mail"), "main", engine, research=research
-    )
-
-st.caption(
-    "Analiza lokalna, z opcjonalnym sprawdzaniem reputacji domen po zaznaczeniu zgody. "
-    "Załączników nie uruchamiamy ani nie skanujemy pod kątem malware, a linków nie odwiedzamy. "
-    "Odporność na manipulowanie instrukcjami modelu nie jest gwarantowana."
-)
-if SETTINGS.get("diagnostics", {}).get("save_logs") is True:
+with st.expander("Prywatność i zakres analizy"):
     st.caption(
-        "Włączono lokalny zapis technicznej diagnostyki Keras, bez treści wiadomości."
+        "Analiza lokalna. Załączników nie uruchamiamy ani nie skanujemy pod kątem malware. "
+        "Linków nie odwiedzamy. Odporność na manipulowanie instrukcjami modelu nie jest gwarantowana. "
+        "Sprawdzenie reputacji domen wymaga zgody."
     )
-else:
     st.caption(
-        "Brak historii analiz na dysku. Raport pozostaje w bieżącej sesji, a zapis pliku wymaga świadomego pobrania."
+        "Raport pozostaje w bieżącej sesji; zapis pliku wymaga świadomego pobrania."
     )

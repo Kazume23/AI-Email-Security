@@ -32,6 +32,38 @@ def requested_bundle(engine):
         return None
 
 
+def configured_bundles():
+    return {engine: requested_bundle(engine) for engine in BUNDLE_FILES}
+
+
+def probe_engine(engine, bundle_id=None):
+    if engine == "qwen":
+        from .ollama_client import ollama_snapshot
+
+        try:
+            snapshot = ollama_snapshot()
+        except Exception:
+            return "unchecked", "Nie udało się sprawdzić Ollamy"
+        if snapshot.get("model_present") is True:
+            return "available", "Ollama odpowiada, model jest zainstalowany"
+        if snapshot.get("model_present") is False:
+            return "unavailable", "Brak modelu w Ollamie"
+        return "unavailable", "Brak potwierdzenia połączenia z Ollamą"
+    if engine not in BUNDLE_FILES:
+        raise ValueError("Invalid bundle engine")
+    if not bundle_id:
+        return "unavailable", "Brak wskazania artefaktu"
+    try:
+        if engine == "keras":
+            from .keras_client import load_bundle
+        else:
+            from .xgboost_client import load_bundle
+        load_bundle(bundle_id)
+    except (AnalysisError, ImportError, OSError, ValueError, RuntimeError):
+        return "unavailable", "Nie można wczytać artefaktu"
+    return "available", "Artefakt wczytany i zweryfikowany"
+
+
 def available_bundles(engine):
     root = project_path("models")
     if engine == "xgboost":
