@@ -7,6 +7,7 @@ from prepare_corpus import (
     load_profile_split,
 )
 from prepare_experiment import approved_manifest, assert_disjoint, load_split
+from prepare_development import DEVELOPMENT_SCHEMA, load_development_split
 
 
 def approved_training_manifest(folder, profile=None):
@@ -19,6 +20,8 @@ def approved_training_manifest(folder, profile=None):
 
 
 def load_training_split(folder, manifest, name):
+    if manifest.get("schema_version") == DEVELOPMENT_SCHEMA:
+        return load_development_split(folder, manifest, name)
     reader = (
         load_profile_split
         if manifest.get("schema_version") == PROFILE_SCHEMA
@@ -30,7 +33,7 @@ def load_training_split(folder, manifest, name):
 def assert_training_disjoint(parts, manifest):
     check = (
         assert_profile_disjoint
-        if manifest.get("schema_version") == PROFILE_SCHEMA
+        if manifest.get("schema_version") in (PROFILE_SCHEMA, DEVELOPMENT_SCHEMA)
         else assert_disjoint
     )
     check(parts)

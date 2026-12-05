@@ -42,6 +42,11 @@ from prepare_corpus import (
     assert_profile_disjoint,
     load_profile_split,
 )
+from prepare_development import (
+    DEVELOPMENT_PROFILE,
+    development_manifest,
+    load_development_split,
+)
 
 
 ARCHITECTURES = ("average", "conv1d")
@@ -364,7 +369,7 @@ def run_training(folder, architecture, seed=None):
     return output
 
 
-def run_profile_training(folder, profile, architecture, seed):
+def run_profile_training(folder, profile, architecture, seed, *, development=False):
     policy, settings = SETTINGS["experiment"], SETTINGS["training"]
     validate_training_settings(policy, settings)
     if architecture not in ARCHITECTURES or seed not in policy["seeds"]:
@@ -372,9 +377,18 @@ def run_profile_training(folder, profile, architecture, seed):
             "Additional profiles require a single architecture and preregistered seed"
         )
     folder = Path(folder).resolve()
-    manifest = approved_profile_manifest(folder, profile)
+    if development and profile != DEVELOPMENT_PROFILE:
+        raise ValueError(
+            "Development training requires the separate development corpus"
+        )
+    manifest = (
+        development_manifest(folder)
+        if development
+        else approved_profile_manifest(folder, profile)
+    )
+    read_split = load_development_split if development else load_profile_split
     training, validation = (
-        load_profile_split(folder, manifest, name) for name in ("train", "validation")
+        read_split(folder, manifest, name) for name in ("train", "validation")
     )
     assert_profile_disjoint({"train": training, "validation": validation})
     manifest_hash = sha256_file(folder / "manifest.json")
@@ -392,6 +406,7 @@ def run_profile_training(folder, profile, architecture, seed):
             "architecture": architecture,
             "seed": seed,
             "profile": profile,
+            **({"purpose": "development_only"} if development else {}),
             "policy": manifest["policy"],
             "settings": settings,
             "code": code,
@@ -421,10 +436,17 @@ def run_profile_training(folder, profile, architecture, seed):
         frozen = frozen_model(metadata)
         write_json(output / f"{architecture}-{seed}.json", frozen)
         write_json(
-            output / "profile-selection.json",
+            output
+            / (
+                "development-selection.json"
+                if development
+                else "profile-selection.json"
+            ),
             {
-                "schema_version": PROFILE_FREEZE_SCHEMA,
-                "status": "frozen",
+                "schema_version": "keras-development-v1"
+                if development
+                else PROFILE_FREEZE_SCHEMA,
+                "status": "development_only" if development else "frozen",
                 "experiment_id": experiment_id,
                 "profile": profile,
                 "dataset_manifest_sha256": manifest_hash,
@@ -447,17 +469,25 @@ def run_profile_training(folder, profile, architecture, seed):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Train approved experimental Keras models without activation"
+        description="Train research or explicit development-only Keras models without activation"
     )
     parser.add_argument("--dataset", required=True, type=Path)
     parser.add_argument(
         "--architecture", required=True, choices=(*ARCHITECTURES, "abc")
     )
     parser.add_argument("--seed", type=int)
-    parser.add_argument("--profile", choices=tuple(SETTINGS["corpus_profiles"]))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--profile", choices=tuple(SETTINGS["corpus_profiles"]))
+    mode.add_argument("--development", action="store_true")
     args = parser.parse_args()
-    if args.profile:
-        run_profile_training(args.dataset, args.profile, args.architecture, args.seed)
+    if args.profile or args.development:
+        run_profile_training(
+            args.dataset,
+            args.profile or DEVELOPMENT_PROFILE,
+            args.architecture,
+            args.seed,
+            development=args.development,
+        )
     else:
         run_training(args.dataset, args.architecture, args.seed)
 

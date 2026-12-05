@@ -9,6 +9,7 @@ import pandas as pd
 
 from ai_email_security.config import SETTINGS, project_path
 from ai_email_security.corpus_profiles import PROFILE_SCHEMA
+from prepare_development import DEVELOPMENT_SCHEMA
 from ai_email_security.evaluation import evaluate_scores, warning_quality
 from ai_email_security.keras_client import load_bundle
 from ai_email_security.keras_evaluation import (
@@ -316,6 +317,8 @@ def evaluate_profile(experiment, folder, profile):
 
 def evaluate_historical(bundle_id=None):
     model, metadata = load_bundle(bundle_id)
+    if metadata["manifest"].get("schema_version") == DEVELOPMENT_SCHEMA:
+        raise ValueError("Development-only artifacts have no final test")
     if metadata["manifest"].get("schema_version") in (SCHEMA, PROFILE_SCHEMA):
         raise ValueError("Experimental final test requires a frozen selection")
     path = project_path("data") / "test.jsonl"

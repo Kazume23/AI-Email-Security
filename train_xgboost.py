@@ -19,6 +19,7 @@ from training_data import (
     assert_training_disjoint,
     load_training_split,
 )
+from prepare_development import DEVELOPMENT_PROFILE, development_manifest
 
 FREEZE_SCHEMA = "xgboost-experiment-v1"
 
@@ -102,11 +103,19 @@ def fit_candidates(
     return chosen_model, chosen, candidates
 
 
-def run_training(folder, seed, profile=None):
+def run_training(folder, seed, profile=None, *, development=False):
     if seed not in SETTINGS["experiment"]["seeds"]:
         raise ValueError("Select a preregistered seed")
     folder = Path(folder).resolve()
-    manifest = approved_training_manifest(folder, profile)
+    if development and profile is not None:
+        raise ValueError("Development training cannot use a research profile")
+    if development:
+        profile = DEVELOPMENT_PROFILE
+    manifest = (
+        development_manifest(folder)
+        if development
+        else approved_training_manifest(folder, profile)
+    )
     training, validation = (
         load_training_split(folder, manifest, name) for name in ("train", "validation")
     )
@@ -123,6 +132,7 @@ def run_training(folder, seed, profile=None):
             "experiment_id": experiment_id,
             "dataset_manifest_sha256": manifest_hash,
             "profile": profile,
+            **({"purpose": "development_only"} if development else {}),
             "seed": seed,
             "feature_settings": settings["features"],
             "training_settings": settings["training"],
@@ -158,6 +168,7 @@ def run_training(folder, seed, profile=None):
             "profile": profile,
             "training_languages": policy.get("languages", ["en"]),
             "training_data_origin": policy.get("data_origin", "real"),
+            **({"purpose": "development_only"} if development else {}),
             "feature_settings": settings["features"],
             "feature_fit_seconds": features_seconds,
             "xgboost": xgboost.__version__,
@@ -175,10 +186,13 @@ def run_training(folder, seed, profile=None):
             validation["text"].head(5).tolist(),
         )
         write_json(
-            output / "selection.json",
+            output
+            / ("development-selection.json" if development else "selection.json"),
             {
-                "schema_version": FREEZE_SCHEMA,
-                "status": "frozen",
+                "schema_version": "xgboost-development-v1"
+                if development
+                else FREEZE_SCHEMA,
+                "status": "development_only" if development else "frozen",
                 "experiment_id": experiment_id,
                 "dataset_manifest_sha256": manifest_hash,
                 "profile": profile,
@@ -205,12 +219,14 @@ def run_training(folder, seed, profile=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Train XGBoost on an approved research corpus"
+        description="Train XGBoost on a research or explicit development-only corpus"
     )
     parser.add_argument("--dataset", required=True, type=Path)
     parser.add_argument(
         "--seed", required=True, type=int, choices=SETTINGS["experiment"]["seeds"]
     )
-    parser.add_argument("--profile", choices=tuple(SETTINGS["corpus_profiles"]))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--profile", choices=tuple(SETTINGS["corpus_profiles"]))
+    mode.add_argument("--development", action="store_true")
     args = parser.parse_args()
-    run_training(args.dataset, args.seed, args.profile)
+    run_training(args.dataset, args.seed, args.profile, development=args.development)
