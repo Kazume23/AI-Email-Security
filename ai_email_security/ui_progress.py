@@ -1,3 +1,5 @@
+from time import perf_counter
+
 import streamlit as st
 
 
@@ -26,11 +28,26 @@ OPERATIONS = {
     "report": "Generowanie raportu",
 }
 OUTCOMES = {
+    "running": "w toku",
     "success": "zakończono",
     "limited": "z ograniczeniami",
     "unavailable": "niedostępne",
     "error": "błąd",
 }
+GROUPS = {
+    "language": "read_email",
+    "attachment_extraction": "read_email",
+    "headers": "technical_analysis",
+    "authentication": "technical_analysis",
+    "urls": "technical_analysis",
+    "attachments": "technical_analysis",
+    "keras_load": "keras",
+    "keras_classify": "keras",
+    "xgboost_load": "xgboost",
+    "xgboost_classify": "xgboost",
+}
+GROUP_LABELS = {**OPERATIONS, "technical_analysis": "Analiza techniczna"}
+STATUS_PRIORITY = ("error", "unavailable", "limited", "running", "success")
 FINAL_STATES = {
     "completed": ("Analiza zakończona", "complete"),
     "limited": ("Analiza zakończona z ograniczeniami", "complete"),
@@ -39,39 +56,78 @@ FINAL_STATES = {
 
 
 def event_label(event):
-    label = OPERATIONS[event["stage"]]
+    label = OPERATIONS.get(event["stage"], event["stage"])
     if "case" in event:
         return f"Wiadomość {event['case'] + 1}: {label}"
     return label
 
 
-def event_line(event):
-    label = event_label(event)
-    if event["status"] == "running":
-        return label + "…"
-    return f"{label} — {OUTCOMES[event['status']]} ({event['seconds']:.3f} s)"
+def compact_events(events):
+    grouped = {}
+    for event in events:
+        stage = event["stage"]
+        group = GROUPS.get(stage, stage)
+        operations = grouped.setdefault((event.get("case"), group), {})
+        operations[stage] = event
+    rows = []
+    for (case, group), operations in grouped.items():
+        statuses = {event["status"] for event in operations.values()}
+        state = next(status for status in STATUS_PRIORITY if status in statuses)
+        completed = sum(event["status"] != "running" for event in operations.values())
+        label = GROUP_LABELS.get(group, group)
+        rows.append(
+            {
+                "Etap": f"{case + 1} · {label}" if case is not None else label,
+                "Stan": OUTCOMES[state],
+                "Zakończone operacje": completed,
+            }
+        )
+    return rows
+
+
+def event_rows(events):
+    return [
+        {
+            "Operacja": event_label(event),
+            "Stan": OUTCOMES[event["status"]],
+            "Czas (s)": round(event["seconds"], 3)
+            if event["seconds"] is not None
+            else None,
+        }
+        for event in events
+    ]
+
+
+def progress_label(status, seconds=None):
+    label, state = FINAL_STATES[status]
+    if seconds is not None:
+        label += f" · {seconds:.2f} s"
+    return label, state
 
 
 class AnalysisProgress:
     def __init__(self):
+        self.started = perf_counter()
         self.events = []
         self.box = st.status("Rozpoczynanie analizy", expanded=True, state="running")
+        self.content = self.box.empty()
 
     def __call__(self, event):
         self.events.append(dict(event))
         if event["status"] == "running":
             self.box.update(label=event_label(event) + "…")
-        else:
-            self.box.text(event_line(event))
+        self.content.dataframe(compact_events(self.events), hide_index=True, height=260)
 
     def finish(self, status):
-        label, state = FINAL_STATES[status]
-        self.box.update(label=label, state=state, expanded=status != "completed")
+        seconds = perf_counter() - self.started
+        label, state = progress_label(status, seconds)
+        self.content.dataframe(event_rows(self.events), hide_index=True, height=320)
+        self.box.update(label=label, state=state, expanded=False)
+        return seconds
 
 
-def render_saved_progress(events, status):
+def render_saved_progress(events, status, seconds=None):
     if events:
-        with st.expander(FINAL_STATES[status][0] + " — przebieg"):
-            for event in events:
-                if event["status"] != "running":
-                    st.text(event_line(event))
+        label, state = progress_label(status, seconds)
+        box = st.status(label, expanded=False, state=state)
+        box.dataframe(event_rows(events), hide_index=True, height=320)

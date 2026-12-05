@@ -184,6 +184,7 @@ def clear_results():
         "prepared_mail",
         "progress_events",
         "progress_status",
+        "progress_seconds",
     ):
         st.session_state.pop(key, None)
 
@@ -273,11 +274,13 @@ if submitted:
         )
         st.session_state["progress_events"] = progress.events
         st.session_state["progress_status"] = status
-        progress.finish(status)
+        st.session_state["progress_seconds"] = progress.finish(status)
 elif st.session_state.get("progress_events"):
     with progress_slot:
         render_saved_progress(
-            st.session_state["progress_events"], st.session_state["progress_status"]
+            st.session_state["progress_events"],
+            st.session_state["progress_status"],
+            st.session_state.get("progress_seconds"),
         )
 
 with result_slot:
