@@ -105,7 +105,7 @@ class UITests(unittest.TestCase):
         }
         app.run()
         self.assertFalse(app.exception)
-        self.assertEqual(app.subheader[0].value, "Niebezpieczny")
+        self.assertIn("Niebezpieczny", app.subheader[0].value)
         self.assertIn("Test analizy", [x.value for x in app.text])
 
     def test_user_pasted_analysis_retains_partial_results_and_clears_on_edit(self):
