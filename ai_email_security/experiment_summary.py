@@ -3,7 +3,7 @@ import statistics
 from collections import Counter, defaultdict
 
 from .comparison import resolve_engines
-from .evaluation import binary_metrics, ratio, warning_quality
+from .evaluation import binary_metrics, ratio, score_calibration, warning_quality
 from .experiment_metrics import wilson
 
 
@@ -38,20 +38,22 @@ def continuous_scores(rows, name):
     return pairs
 
 
-def ranking_metrics(rows, name):
+def continuous_metrics(rows, name):
     pairs = continuous_scores(rows, name)
     labels = [label for label, _ in pairs]
+    scores = [score for _, score in pairs]
+    calibration = score_calibration(labels, scores, len(rows))
     metrics = {
         "roc_auc": None,
         "pr_auc": None,
         "average_precision": None,
-        "scored_count": len(pairs),
-        "scored_classes": class_counts(labels),
-        "scored_coverage": ratio(len(pairs), len(rows)),
-        "ranking_status": "no_scores" if not pairs else "single_class",
+        "scored_count": calibration["count"],
+        "scored_classes": calibration["classes"],
+        "scored_coverage": calibration["coverage"],
+        "ranking_status": calibration["status"],
     }
-    if set(labels) != {0, 1}:
-        return metrics
+    if calibration["status"] != "computed":
+        return metrics, calibration
     try:
         from sklearn.metrics import (
             auc,
@@ -61,8 +63,7 @@ def ranking_metrics(rows, name):
         )
     except ImportError:
         metrics["ranking_status"] = "dependency_unavailable"
-        return metrics
-    scores = [score for _, score in pairs]
+        return metrics, calibration
     precision, recall, _ = precision_recall_curve(labels, scores)
     metrics.update(
         roc_auc=float(roc_auc_score(labels, scores)),
@@ -70,7 +71,7 @@ def ranking_metrics(rows, name):
         average_precision=float(average_precision_score(labels, scores)),
         ranking_status="computed",
     )
-    return metrics
+    return metrics, calibration
 
 
 def classification_metrics(labels, predicted):
@@ -167,6 +168,7 @@ def engine_summary(rows, name):
     coverage = ratio(len(valid), len(rows))
     complete = ratio(executions["completed"], len(rows))
     verdicts = Counter(predictions)
+    ranking, calibration = continuous_metrics(rows, name)
     return {
         "count": len(rows),
         "success": len(valid),
@@ -185,7 +187,7 @@ def engine_summary(rows, name):
         "classes": all_classes,
         "successful_classes": valid_classes,
         **metrics,
-        **ranking_metrics(rows, name),
+        **ranking,
         "strong_alerts": alerts,
         "verdict_counts": {
             name: verdicts[name] for name in ("safe", "suspicious", "dangerous")
@@ -211,7 +213,14 @@ def engine_summary(rows, name):
         "first_seconds": times[0] if times else None,
         "mean_seconds": statistics.mean(times) if times else None,
         "median_seconds": statistics.median(times) if times else None,
-    }
+    }, calibration
+
+
+def engine_summaries(rows, names):
+    metrics, calibration = {}, {}
+    for name in names:
+        metrics[name], calibration[name] = engine_summary(rows, name)
+    return metrics, calibration
 
 
 def summary_core(rows, names):
@@ -229,11 +238,11 @@ def summary_core(rows, names):
         if denominator
         else 0
     )
-    metrics = {name: engine_summary(rows, name) for name in names}
-    shared_metrics = (
-        metrics
+    metrics, calibration = engine_summaries(rows, names)
+    shared_metrics, shared_calibration = (
+        (metrics, calibration)
         if len(shared) == len(rows)
-        else {name: engine_summary(shared, name) for name in names}
+        else engine_summaries(shared, names)
     )
     return {
         "count": len(rows),
@@ -242,6 +251,7 @@ def summary_core(rows, names):
             row.get("qwen_generator_reported") is True for row in rows
         ),
         "engines": metrics,
+        "score_calibration": calibration,
         "agreement_count": agreements,
         "agreement_denominator": denominator,
         "agreement_rate": ratio(agreements, denominator),
@@ -254,6 +264,7 @@ def summary_core(rows, names):
             "coverage": ratio(len(shared), len(rows)),
             "classes": class_counts(row["label"] for row in shared),
             "engines": shared_metrics,
+            "score_calibration": shared_calibration,
         },
     }
 
@@ -287,3 +298,11 @@ def summarize(rows, engines=None, *, names=None):
         },
         "metric_scope": "conditional_on_success_plus_separate_operational_metrics_all_cases",
     }
+
+
+def summary_metrics_match(stored, computed):
+    if "score_calibration" in stored:
+        return all(
+            key in stored and stored[key] == value for key, value in computed.items()
+        )
+    return stored.get("engines") == computed["engines"]

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .artifacts import read_json, sha256_file
 from .experiment_configs import valid_identifier
-from .experiment_summary import summarize
+from .experiment_summary import summarize, summary_metrics_match
 from .experiments import csv_cell
 
 
@@ -111,9 +111,9 @@ def load_experiment(folder):
         raise ValueError("Experiment case data is inconsistent")
     summary = summarize(rows, names=names)
     if (
-        stored.get("metric_scope") == summary["metric_scope"]
-        and stored["engines"] != summary["engines"]
-    ):
+        "score_calibration" in stored
+        or stored.get("metric_scope") == summary["metric_scope"]
+    ) and not summary_metrics_match(stored, summary):
         raise ValueError("Stored metrics do not match recorded results")
     return {
         "run": run,

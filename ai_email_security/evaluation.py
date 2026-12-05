@@ -3,6 +3,7 @@ import numpy as np
 
 FALSE_ALARM_COST = 1
 MISSED_ATTACK_COST = 4
+CALIBRATION_BINS = 10
 
 
 def ratio(numerator, denominator, undefined=None):
@@ -33,6 +34,56 @@ def binary_metrics(labels, predicted, undefined=0.0):
         "false_negative": fn,
         "true_positive": tp,
     }
+
+
+def score_calibration(labels, scores, total_count):
+    labels, scores = np.asarray(labels), np.asarray(scores, dtype=float)
+    if (
+        labels.ndim != 1
+        or labels.shape != scores.shape
+        or len(labels) > total_count
+        or not np.isin(labels, [0, 1]).all()
+        or not np.isfinite(scores).all()
+        or np.any((scores < 0) | (scores > 1))
+    ):
+        raise ValueError("Invalid calibration labels or scores")
+    count = len(labels)
+    positives = int(np.count_nonzero(labels))
+    result = {
+        "binning": "equal_width",
+        "bin_count": CALIBRATION_BINS,
+        "count": count,
+        "classes": {"0": count - positives, "1": positives},
+        "coverage": ratio(count, total_count),
+        "status": "no_scores" if not count else "single_class",
+        "brier_score": None,
+        "expected_calibration_error": None,
+        "bins": [],
+    }
+    if not 0 < positives < count:
+        return result
+    indices = np.minimum((scores * CALIBRATION_BINS).astype(int), CALIBRATION_BINS - 1)
+    counts = np.bincount(indices, minlength=CALIBRATION_BINS)
+    score_sums = np.bincount(indices, weights=scores, minlength=CALIBRATION_BINS)
+    positive_sums = np.bincount(indices, weights=labels, minlength=CALIBRATION_BINS)
+    result.update(
+        status="computed",
+        brier_score=float(np.mean((scores - labels) ** 2)),
+        expected_calibration_error=float(
+            np.abs(score_sums - positive_sums).sum() / count
+        ),
+        bins=[
+            {
+                "lower": int(index) / CALIBRATION_BINS,
+                "upper": (int(index) + 1) / CALIBRATION_BINS,
+                "count": int(counts[index]),
+                "mean_score": float(score_sums[index] / counts[index]),
+                "observed_positive_rate": float(positive_sums[index] / counts[index]),
+            }
+            for index in np.flatnonzero(counts)
+        ],
+    )
+    return result
 
 
 def warning_quality(report):
@@ -89,6 +140,7 @@ def evaluate_scores(labels, scores, thresholds):
         "count": count,
         "warnings": binary_metrics(labels, warning, undefined=None),
         "strong_alerts": binary_metrics(labels, danger, undefined=None),
+        "score_calibration": score_calibration(labels, scores, count),
         "suspicious_fraction": ratio(
             int(np.count_nonzero(warning & ~danger)), len(scores)
         ),

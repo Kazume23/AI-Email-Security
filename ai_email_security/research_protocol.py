@@ -18,6 +18,7 @@ from .experiment_configs import (
     uses_qwen,
     validate_configurations,
 )
+from .experiment_summary import summary_metrics_match
 from .experiments import (
     configured_text_case,
     consistent_snapshot,
@@ -247,7 +248,7 @@ def build_freeze_record(
     ):
         raise ValueError("Validation cases differ from the approved partition")
     computed = summarize(rows, names=info["configuration_order"])
-    if computed["engines"] != summary["engines"]:
+    if not summary_metrics_match(summary, computed):
         raise ValueError("Validation metrics do not match recorded predictions")
     names = [config["id"] for config in configurations]
     metrics = {name: computed["engines"][name] for name in names}
