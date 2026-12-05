@@ -33,15 +33,14 @@ from ai_email_security.ui_workflow import (
 
 VIEWS = {
     "user": "Analiza wiadomości",
-    "research": "Tryb badawczy",
-    "statistics": "Wyniki eksperymentów",
+    "research": "Badania i porównania",
 }
 RESEARCH_TABS = {
     "compare": "Porównanie modeli",
     "layered": "Analiza warstwowa",
     "agents": "System wieloagentowy",
     "diagnostics": "Diagnostyka",
-    "statistics": "Statystyki i wykresy",
+    "statistics": "Eksperymenty i wykresy",
 }
 HEALTH_COLORS = {"available": "green", "unavailable": "orange", "unchecked": "gray"}
 
@@ -361,7 +360,7 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
         )
 
 
-def render_statistics(configured):
+def render_experiments(configured):
     from ai_email_security.ui_research import render_research
 
     render_engine_status(configured)
@@ -377,13 +376,18 @@ st.set_page_config(
 )
 st.title("AI Email Security")
 st.caption("Lokalna analiza zagrożeń w wiadomościach • PL / EN")
+if st.session_state.get("workspace-view") == "statistics":
+    st.session_state["workspace-view"] = "research"
+    st.session_state["research-tab"] = "statistics"
 mode = st.sidebar.radio(
-    "Widok", tuple(VIEWS), format_func=VIEWS.get, key="workspace-view"
+    "Widok",
+    tuple(VIEWS),
+    format_func=VIEWS.get,
+    key="workspace-view",
+    label_visibility="collapsed",
 )
 configured = configured_bundles()
-if mode == "statistics":
-    render_statistics(configured)
-elif mode == "research":
+if mode == "research":
     st.header(VIEWS[mode])
     tab = st.segmented_control(
         "Obszar badawczy",
@@ -398,7 +402,7 @@ elif mode == "research":
         wrap=True,
     )
     if tab == "statistics":
-        render_statistics(configured)
+        render_experiments(configured)
     else:
         if tab == "agents":
             st.caption("Eksperymentalna analiza specjalistów i weryfikatora Qwen.")

@@ -46,7 +46,8 @@ class SessionStateTests(unittest.TestCase):
             app.button(key="analyze").click().run()
             self.assertFalse(app.exception)
             original = app.session_state["report"]["analysis_id"]
-            app.sidebar.radio(key="workspace-view").set_value("statistics").run()
+            app.sidebar.radio(key="workspace-view").set_value("research").run()
+            app.segmented_control(key="research-tab").set_value("statistics").run()
             self.assertNotIn("report", app.session_state)
             app.sidebar.radio(key="workspace-view").set_value("user").run()
             self.assertFalse(app.exception)

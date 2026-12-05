@@ -87,6 +87,10 @@ class UITests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.title[0].value, "AI Email Security")
         self.assertEqual(app.sidebar.radio(key="workspace-view").value, "user")
+        self.assertEqual(
+            app.sidebar.radio(key="workspace-view").options,
+            ["Analiza wiadomości", "Badania i porównania"],
+        )
         self.assertFalse(app.sidebar.checkbox(key="reputation").value)
         self.assertTrue(app.button(key="analyze").disabled)
 
@@ -324,7 +328,7 @@ class UITests(unittest.TestCase):
             ):
                 app = start_app(research=True)
                 app.session_state["report"] = {"placeholder": "old"}
-                app.sidebar.radio(key="workspace-view").set_value("statistics").run()
+                app.segmented_control(key="research-tab").set_value("statistics").run()
                 self.assertFalse(app.exception)
                 self.assertNotIn("report", app.session_state)
                 self.assertTrue(
@@ -363,7 +367,7 @@ class UITests(unittest.TestCase):
                 return_value=Path(temporary),
             ):
                 app = start_app(research=True)
-                app.sidebar.radio(key="workspace-view").set_value("statistics").run()
+                app.segmented_control(key="research-tab").set_value("statistics").run()
                 self.assertFalse(app.exception)
                 self.assertTrue(
                     any("Brak zapisanych raportów" in item.value for item in app.info)
