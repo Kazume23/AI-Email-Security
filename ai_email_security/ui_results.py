@@ -1,9 +1,11 @@
+import hashlib
 import json
 from textwrap import shorten
 
 import streamlit as st
 
 from .config import SETTINGS
+from .language import detect_language
 from .ollama_client import AnalysisError
 from .reputation import NOTICE
 from .reporting import report_status, report_verdict
@@ -114,6 +116,22 @@ def verdict_text(verdict):
     return f":{VERDICT_COLORS[verdict]}[{LABELS[verdict]}]"
 
 
+def qwen_language_notice(analysis):
+    text = "\n".join(analysis.get(key, "") for key in ("explanation", "recommendation"))
+    signature = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    checked = st.session_state.setdefault("qwen_language_checks", {})
+    if signature not in checked:
+        if len(checked) >= 16:
+            checked.clear()
+        checked[signature] = detect_language("", text)
+    estimate = checked[signature]
+    if estimate.get("code") == "en":
+        return "Qwen zwrócił uzasadnienie lub zalecenie po angielsku mimo instrukcji językowej. Pokazano oryginalną odpowiedź."
+    if "en" in estimate.get("detected", []) and estimate.get("code") == "mixed":
+        return "Odpowiedź Qwen może zawierać angielskie fragmenty. Zachowano oryginał."
+    return None
+
+
 def render_completeness(status, missing=()):
     if status == "limited":
         stages = ", ".join(STAGE_LABELS.get(name, name) for name in missing)
@@ -127,7 +145,7 @@ def render_completeness(status, missing=()):
         st.caption("Analiza ukończona w dostępnym zakresie.")
 
 
-def render_verdict(report, mail, *, title, status="completed", missing=()):
+def render_verdict(report, mail, *, title, engine=None, status="completed", missing=()):
     result = report["analysis"]
     with st.container(border=True):
         st.caption(title)
@@ -141,6 +159,9 @@ def render_verdict(report, mail, *, title, status="completed", missing=()):
             result["explanation"], EXPLANATION_PREVIEW_CHARS
         )
         st.text(explanation, width="stretch")
+        if engine == "qwen" or report.get("engine") == "qwen":
+            if notice := qwen_language_notice(result):
+                st.caption(notice)
         if report.get("score") is not None:
             st.caption(
                 f"Wynik klasyfikatora: {report['score']:.3f} (nie prawdopodobieństwo)"
@@ -212,14 +233,29 @@ def render_identity(report, seconds=None):
         if seconds is not None:
             identity += f" • czas: {seconds:.3f} s"
         st.caption(identity)
+    metadata = {
+        key: report[key]
+        for key in (
+            "model_sha256",
+            "vectorizer_sha256",
+            "experiment_id",
+            "dataset_id",
+            "research_profile",
+            "training_languages",
+            "training_data_origin",
+            "model_versions",
+            "model_settings",
+            "language_scope",
+        )
+        if report.get(key) is not None
+    }
+    if metadata:
+        st.json(metadata, expanded=False)
 
 
-def render_result(report, *, heading=True, rules=True):
+def render_result(report):
     result = report["analysis"]
-    if heading:
-        st.subheader(LABELS[result["verdict"]])
-    else:
-        st.write(LABELS[result["verdict"]])
+    st.write(LABELS[result["verdict"]])
     st.write("Ryzyko: " + LABELS[result["risk"]])
     if report.get("score") is not None and report.get("thresholds"):
         thresholds = report["thresholds"]
@@ -236,12 +272,8 @@ def render_result(report, *, heading=True, rules=True):
     st.text(result["explanation"])
     for item in result["evidence"]:
         st.text("• " + item)
-    if rules:
-        render_rules(report["rule_signals"])
     st.write("Zalecenie")
     st.text(result["recommendation"])
-    for limitation in result.get("limitations", []):
-        st.text("Ograniczenie: " + limitation)
 
 
 def render_rules(signals):
@@ -259,7 +291,7 @@ def render_qwen_diagnostics(diagnostics, label="Diagnostyka wydajności Qwen"):
             st.caption(
                 "Czasy serwera i tokeny pochodzą z metadanych Ollamy. Brak wartości oznacza brak pomiaru."
             )
-            st.json(diagnostics)
+            st.json(diagnostics, expanded=False)
 
 
 def download_json(label, report, filename, key):
@@ -283,12 +315,13 @@ def render_keras_diagnostics(report, mail, key):
             + report.get("architecture", diagnostics.get("architecture", "niedostępna"))
         )
         st.caption("Wynik sieci nie jest skalibrowanym prawdopodobieństwem phishingu.")
-        st.json(diagnostics)
-        render_rules(report["rule_signals"])
+        st.json(diagnostics, expanded=False)
         if diagnostics.get("tokens_omitted", 0):
             st.warning(
                 "Model nie przetworzył całego tekstu: część tokenów została przycięta."
             )
+        download = st.container()
+    with st.expander("Analiza wpływu fragmentów"):
         if st.button(
             "Zbadaj wpływ fragmentów",
             disabled=mail is None
@@ -315,6 +348,7 @@ def render_keras_diagnostics(report, mail, key):
             st.write("Liczba zbadanych wariantów:", sensitivity["variants_evaluated"])
             st.write("Pominięte fragmenty:", sensitivity["fragments_skipped"])
         st.caption("Raport może zawierać fragmenty wiadomości; pobierz go świadomie.")
+    with download:
         download_json(
             "Pobierz diagnostykę JSON",
             {
@@ -327,40 +361,40 @@ def render_keras_diagnostics(report, mail, key):
         )
 
 
-def render_item(name, item, *, details=False, heading=True):
-    if heading:
-        st.subheader(STAGE_LABELS.get(name, name))
+def render_item(name, item):
+    st.subheader(STAGE_LABELS.get(name, name))
     if item["status"] != "success":
         render_identity({"model": item["model"]}, item["seconds"])
         st.error(f"{item['error']['message']} ({item['error']['code']})")
-        if details:
-            render_item_diagnostics(name, item)
         return
     report = item["report"]
     render_identity(report, item["seconds"])
-    render_result(report, heading=False, rules=False)
-    if item.get("limitations"):
-        st.caption(item["limitations"])
-    if details:
-        render_item_diagnostics(name, item)
+    render_result(report)
+    if item["engine"] == "qwen" and (
+        notice := qwen_language_notice(report["analysis"])
+    ):
+        st.caption(notice)
 
 
-def render_item_diagnostics(name, item):
-    report = item.get("report") or {}
-    error = item.get("error") or {}
-    diagnostics = report.get("diagnostics") or error.get("diagnostics")
-    if item.get("truncation"):
-        st.json(item["truncation"])
-    if item["engine"] == "qwen":
-        render_qwen_diagnostics(
-            diagnostics, "Diagnostyka: " + STAGE_LABELS.get(name, name)
-        )
-    elif item["engine"] == "xgboost" and diagnostics:
-        with st.expander("Diagnostyka XGBoost"):
-            st.json(diagnostics)
-    elif item["engine"] == "keras" and item["status"] != "success" and diagnostics:
-        with st.expander("Diagnostyka błędu Keras"):
-            st.json(diagnostics)
+def render_diagnostics(items, mail, key):
+    grouped = {"qwen": {}, "xgboost": {}, "keras": {}}
+    for name, item in items.items():
+        report = item.get("report") or {}
+        error = item.get("error") or {}
+        diagnostics = report.get("diagnostics") or error.get("diagnostics")
+        engine = item["engine"]
+        if engine == "keras" and item["status"] == "success":
+            render_keras_diagnostics(report, mail, key)
+        elif diagnostics or item.get("truncation"):
+            grouped[engine][STAGE_LABELS.get(name, name)] = {
+                "diagnostics": diagnostics,
+                "truncation": item.get("truncation"),
+            }
+    render_qwen_diagnostics(grouped["qwen"], "Diagnostyka Qwen")
+    for engine in ("xgboost", "keras"):
+        if grouped[engine]:
+            with st.expander("Diagnostyka " + STAGE_LABELS[engine]):
+                st.json(grouped[engine], expanded=False)
 
 
 def render_error_diagnostics(engine, error):
@@ -375,22 +409,59 @@ def render_error_diagnostics(engine, error):
 def render_technical(report):
     technical = report.get("technical")
     language = report.get("language")
-    if language:
-        st.caption(f"Rozpoznany język: {language['code']} ({language['status']}).")
-    if not technical:
-        return
-    with st.expander("Szczegóły analizy technicznej"):
-        for name, label in (
-            ("headers", "Nagłówki"),
-            ("authentication", "Deklarowana autentykacja"),
-            ("urls", "Struktura odnośników"),
-            ("attachments", "Załączniki"),
-            ("reputation", "Reputacja domen"),
-        ):
-            st.write(label)
-            st.json(technical[name])
-            if name == "reputation" and technical[name]["status"] != "disabled":
+    if technical or language:
+        with st.expander("Nagłówki i nadawca"):
+            if language:
+                st.caption(
+                    f"Rozpoznany język: {language['code']} ({language['status']})."
+                )
+            if technical:
+                st.json(technical["headers"], expanded=False)
+            else:
+                st.caption("Brak danych technicznych.")
+    if technical:
+        with st.expander("SPF, DKIM, DMARC"):
+            st.caption("Deklarowane wyniki autentykacji, bez weryfikacji na żywo.")
+            st.json(technical["authentication"], expanded=False)
+        with st.expander("Linki i reputacja"):
+            st.write("Struktura odnośników")
+            st.json(technical["urls"], expanded=False)
+            st.write("Reputacja domen")
+            st.json(technical["reputation"], expanded=False)
+            if technical["reputation"]["status"] != "disabled":
                 st.caption(NOTICE)
+        with st.expander("Załączniki"):
+            st.json(technical["attachments"], expanded=False)
+    if report.get("rule_signals"):
+        with st.expander("Wskazania reguł"):
+            render_rules(report["rule_signals"])
+
+
+def limitations_for(report):
+    limitations = report.get("limitations") or []
+    return [limitations] if isinstance(limitations, str) else list(limitations)
+
+
+def render_limitations(report, items=(), *, comparison=False):
+    values = []
+    reports = [report, *(item.get("report") or {} for item in items)]
+    for component in reports:
+        values.extend(limitations_for(component))
+        values.extend((component.get("analysis") or {}).get("limitations") or [])
+    with st.expander("Ograniczenia analizy"):
+        if comparison:
+            st.caption(
+                "Qwen otrzymuje treść i dostępne informacje techniczne; klasyfikatory tekstowe tylko temat i treść. Wynik liczbowy nie jest prawdopodobieństwem."
+            )
+        for value in dict.fromkeys(values):
+            st.text(value, width="stretch")
+        if not values and not comparison:
+            st.caption("Brak dodatkowych ograniczeń w raporcie.")
+
+
+def render_raw(report, label="Surowy raport JSON"):
+    with st.expander(label):
+        st.json(report, expanded=False)
 
 
 def render_comparison(report, mail, key):
@@ -417,17 +488,10 @@ def render_comparison(report, mail, key):
         )
     download = st.container()
     render_summary_details(report["results"])
-    for name, item in report["results"].items():
-        render_item_diagnostics(name, item)
-    with st.expander("Ograniczenia analizy"):
-        st.caption(
-            "Qwen otrzymuje treść i dostępne informacje techniczne; klasyfikatory tekstowe tylko temat i treść."
-        )
-        render_rules(report["rule_signals"])
     render_technical(report)
-    keras_report = report["results"].get("keras", {}).get("report")
-    if keras_report:
-        render_keras_diagnostics(keras_report, mail, key)
+    render_diagnostics(report["results"], mail, key)
+    render_limitations(report, report["results"].values(), comparison=True)
+    render_raw(report)
     with download:
         download_json(
             "Pobierz porównanie JSON", report, "comparison.json", f"{key}-report"
@@ -446,6 +510,7 @@ def render_decision(report, mail, key, *, research):
             final["report"],
             mail,
             title=title,
+            engine="qwen",
             status=report["status"],
             missing=report.get("missing_stages", []),
         )
@@ -458,24 +523,11 @@ def render_decision(report, mail, key, *, research):
     st.caption(f"Cały przebieg: {report['total_seconds']:.3f} s")
     download = st.container()
     render_summary_details(report["results"], final)
-    with st.expander("Ograniczenia analizy"):
-        for limitation in report["limitations"]:
-            st.text(limitation)
-        if final.get("report"):
-            st.text(final["report"]["limitations"])
-        render_rules(report["rule_signals"])
     render_technical(report)
-    if final.get("report"):
-        render_qwen_diagnostics(
-            final["report"].get("diagnostics"), "Diagnostyka decyzji Qwen"
-        )
-    else:
-        render_item_diagnostics(final["role"], final)
-    for name, item in report["results"].items():
-        render_item_diagnostics(name, item)
-    keras_report = report["results"].get("keras", {}).get("report")
-    if keras_report:
-        render_keras_diagnostics(keras_report, mail, key)
+    items = {**report["results"], final["role"]: final}
+    render_diagnostics(items, mail, key)
+    render_limitations(report, items.values())
+    render_raw(report)
     with download:
         download_json(
             "Pobierz raport JSON", report, "email-report.json", f"{key}-report"
@@ -484,7 +536,7 @@ def render_decision(report, mail, key, *, research):
 
 def render_single(report, mail, key, engine):
     diagnostics = report.get("diagnostics") or {}
-    render_verdict(report, mail, title=ENGINE_LABELS.get(engine, engine))
+    render_verdict(report, mail, title=ENGINE_LABELS.get(engine, engine), engine=engine)
     download = st.container()
     with st.expander("Szczegółowe wyniki modeli"):
         render_identity(
@@ -494,18 +546,13 @@ def render_single(report, mail, key, engine):
                 diagnostics.get("elapsed_seconds", diagnostics.get("total_seconds")),
             ),
         )
-        render_result(report, heading=False, rules=False)
-    with st.expander("Ograniczenia analizy"):
-        st.text(report["limitations"])
-        render_rules(report["rule_signals"])
+        render_result(report)
     render_technical(report)
-    if engine == "keras":
-        render_keras_diagnostics(report, mail, key)
-    elif engine == "qwen":
-        render_qwen_diagnostics(diagnostics)
-    elif diagnostics:
-        with st.expander("Diagnostyka XGBoost"):
-            st.json(diagnostics)
+    render_diagnostics(
+        {engine: {"engine": engine, "report": report, "status": "success"}}, mail, key
+    )
+    render_limitations(report)
+    render_raw(report)
     with download:
         download_json(
             "Pobierz raport JSON", report, "email-report.json", f"{key}-report"
@@ -567,3 +614,4 @@ def render_batch(report, prepared, key, engine, *, research):
     download_json(
         "Pobierz zbiorczy raport JSON", report, "batch-report.json", f"{key}-batch"
     )
+    render_raw(report, "Surowy raport pakietu JSON")
