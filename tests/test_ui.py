@@ -338,10 +338,24 @@ class UITests(unittest.TestCase):
                     any("Demonstracja" in item.value for item in app.warning)
                 )
                 self.assertTrue(app.dataframe)
+                self.assertIn("F1", app.dataframe[0].value.columns)
+                self.assertNotIn("brier_score", app.dataframe[0].value.columns)
+                self.assertIn("brier_score", app.dataframe[1].value.columns)
                 self.assertTrue(app.get("download_button"))
                 self.assertTrue(
                     any("Brier score" in item.value for item in app.caption)
                 )
+                app.segmented_control(key="experiment-view").set_value("cases").run()
+                self.assertFalse(app.exception)
+                self.assertEqual(
+                    list(app.dataframe[0].value.columns),
+                    ["ID", "Etykieta", "Werdykt", "Status", "Poprawna", "Czas (s)"],
+                )
+                self.assertTrue(
+                    any("component_seconds" in str(item.value) for item in app.json)
+                )
+                app.segmented_control(key="experiment-view").set_value("groups").run()
+                self.assertFalse(app.exception)
                 app.segmented_control(key="experiment-view").set_value("charts").run()
                 chart = next(item for item in app.selectbox if item.label == "Wykres")
                 chart.select("precision_recall").run()

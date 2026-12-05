@@ -36,6 +36,25 @@ REPORT_VIEWS = {
     "cases": "Przypadki",
     "charts": "Wykresy",
 }
+SUMMARY_METRICS = {
+    "configuration": "Konfiguracja",
+    "precision": "Precision",
+    "recall": "Recall",
+    "f1": "F1",
+    "fpr": "FPR",
+    "coverage": "Pokrycie",
+    "fp": "FP",
+    "fn": "FN",
+    "mean_seconds": "Śr. czas (s)",
+}
+CASE_COLUMNS = {
+    "id": "ID",
+    "label": "Etykieta",
+    "verdict": "Werdykt",
+    "status": "Status",
+    "correct": "Poprawna",
+    "seconds": "Czas (s)",
+}
 
 
 def available_experiments(root):
@@ -74,14 +93,32 @@ def cached_view(folder):
     return cached
 
 
+def compact_table(records, columns):
+    return [{label: row.get(key) for key, label in columns.items()} for row in records]
+
+
+def render_metric_table(records):
+    st.dataframe(
+        compact_table(records, SUMMARY_METRICS),
+        hide_index=True,
+        column_config={
+            label: st.column_config.NumberColumn(format="%.3f")
+            for label in (
+                "Precision",
+                "Recall",
+                "F1",
+                "FPR",
+                "Pokrycie",
+                "Śr. czas (s)",
+            )
+        },
+    )
+
+
 def render_overview(report):
     summary, run = report["summary"], report["run"]
     if run.get("input_representation") == "normalized_corpus_text_no_original_headers":
-        st.info(
-            "W tym korpusie nie ma oryginalnych nagłówków i załączników. Pełny profil oznacza pełną dostępną reprezentację."
-        )
-    if run.get("independence", {}).get("qwen_pretraining_overlap") == "unknown":
-        st.caption("Nakładanie się danych z pretrainingiem Qwen pozostaje nieznane.")
+        st.caption("Korpus tekstowy: bez oryginalnych nagłówków i załączników.")
     columns = st.columns(3)
     columns[0].metric("Wiadomości", summary["count"])
     columns[1].metric(
@@ -89,8 +126,7 @@ def render_overview(report):
     )
     columns[2].metric("Wspólny podzbiór udanych", summary["shared_successful"]["count"])
     st.caption(
-        f"Zgodne werdykty: {summary['agreement_count']} / {summary['agreement_denominator']} wspólnych udanych analiz. "
-        "Zgodność nie jest miarą poprawności."
+        f"Zgodność: {summary['agreement_count']} / {summary['agreement_denominator']} wspólnych udanych analiz."
     )
     scope = st.radio(
         "Zakres metryk",
@@ -104,15 +140,28 @@ def render_overview(report):
         persist_state="session",
     )
     records = [row for row in metric_records(report) if row["dimension"] == scope]
-    st.dataframe(records, hide_index=True)
+    render_metric_table(records)
     st.caption(
-        "Accuracy, Precision, Recall, F1, FPR i FNR dotyczą udanych analiz. Metryki all_case_correct_rate i all_attack_detection_rate uwzględniają wszystkie przypadki; braki werdyktu są liczone osobno."
-    )
-    st.caption(
-        "Brier score i ECE opisują zgodność surowych wyników z etykietami na analizowanych danych (niższe wartości są lepsze). Są dostępne tylko przy wynikach liczbowych obu klas; nie kalibrują modelu ani nie zmieniają progów."
+        "Metryki klasyfikacji dotyczą udanych analiz; zgodność nie oznacza poprawności."
     )
     selected = summary if scope == "overall" else summary["shared_successful"]
-    with st.expander("Mianowniki, błędy i próg jakości"):
+    with st.expander("Pełne metryki i metodologia"):
+        st.dataframe(records, hide_index=True)
+        if run.get("independence", {}).get("qwen_pretraining_overlap") == "unknown":
+            st.caption(
+                "Nakładanie się danych z pretrainingiem Qwen pozostaje nieznane."
+            )
+        if (
+            run.get("input_representation")
+            == "normalized_corpus_text_no_original_headers"
+        ):
+            st.caption("Pełny profil oznacza pełną dostępną reprezentację.")
+        st.caption(
+            "Accuracy, Precision, Recall, F1, FPR i FNR dotyczą udanych analiz. Metryki all_case_correct_rate i all_attack_detection_rate uwzględniają wszystkie przypadki; braki werdyktu są liczone osobno."
+        )
+        st.caption(
+            "Brier score i ECE opisują zgodność surowych wyników z etykietami (niższe wartości są lepsze). Są dostępne tylko przy wynikach liczbowych obu klas; nie kalibrują modelu ani nie zmieniają progów."
+        )
         st.json(
             {
                 name: {
@@ -122,7 +171,8 @@ def render_overview(report):
                     "score_calibration": selected["score_calibration"][name],
                 }
                 for name, metrics in selected["engines"].items()
-            }
+            },
+            expanded=False,
         )
 
 
@@ -147,13 +197,15 @@ def render_strata(report):
         for row in metric_records(report, grouped=True, dimension=dimension)
         if row["group"] == group
     ]
-    st.dataframe(records, hide_index=True)
+    render_metric_table(records)
     st.caption(
         f"Liczba przykładów w grupie: {partitions[group]['count']}. Brak mianownika oznacza brak metryki."
     )
-    st.caption(
-        "Język deklarowany i automatycznie rozpoznany są zapisane oddzielnie. Pochodzenie AI jest wyłącznie deklaracją udokumentowanej metody, nie oceną modelu."
-    )
+    with st.expander("Pełne metryki grupy"):
+        st.dataframe(records, hide_index=True)
+        st.caption(
+            "Język deklarowany i automatycznie rozpoznany są zapisane oddzielnie. Pochodzenie AI jest deklaracją udokumentowanej metody, nie oceną modelu."
+        )
 
 
 def render_cases(report):
@@ -196,7 +248,7 @@ def render_cases(report):
                 },
             }
         )
-    st.dataframe(records, hide_index=True, height=360)
+    st.dataframe(compact_table(records, CASE_COLUMNS), hide_index=True, height=320)
     cases = {row["id"]: row for row in records}
     if cases:
         selected = st.selectbox(
@@ -222,51 +274,60 @@ def render_charts(folder, cached):
         )
         value = charts[name]
         st.altair_chart(value, width="stretch")
+    if unavailable:
+        with st.expander("Niedostępne wykresy"):
+            st.caption(
+                "Brakuje danych dla: "
+                + ", ".join(CHART_TITLES[name] for name in unavailable)
+                + "."
+            )
+    with st.expander("Eksport wykresów"):
+        if charts:
+            render_chart_downloads(name, value, cached)
+        if st.button("Zapisz wszystkie wykresy i tabele lokalnie"):
+            save_visualizations(folder)
+
+
+def render_chart_downloads(name, value, cached):
+    st.download_button(
+        "Pobierz specyfikację JSON",
+        value.to_json(),
+        file_name=f"{name}.json",
+        mime="application/json",
+        on_click="ignore",
+    )
+    try:
+        if name not in cached["svgs"]:
+            cached["svgs"][name] = svg_bytes(value)
         st.download_button(
-            "Pobierz specyfikację JSON",
-            value.to_json(),
-            file_name=f"{name}.json",
-            mime="application/json",
+            "Pobierz wykres SVG",
+            cached["svgs"][name],
+            file_name=f"{name}.svg",
+            mime="image/svg+xml",
             on_click="ignore",
         )
-        try:
-            if name not in cached["svgs"]:
-                cached["svgs"][name] = svg_bytes(value)
-            st.download_button(
-                "Pobierz wykres SVG",
-                cached["svgs"][name],
-                file_name=f"{name}.svg",
-                mime="image/svg+xml",
-                on_click="ignore",
-            )
-        except Exception:
-            st.warning(
-                "Lokalny zapis SVG jest niedostępny; specyfikacja JSON pozostaje dostępna."
-            )
-    if unavailable:
-        st.caption(
-            "Brakuje odpowiednich danych dla: "
-            + ", ".join(CHART_TITLES[name] for name in unavailable)
-            + "."
+    except Exception:
+        st.warning(
+            "Lokalny zapis SVG jest niedostępny; specyfikacja JSON pozostaje dostępna."
         )
-    if st.button("Zapisz wszystkie wykresy i tabele lokalnie"):
-        try:
-            target = export_visualizations(folder)
-            index = read_json(target / "visualizations.json")
-            failed = sum(
-                item["status"] != "success" for item in index["charts"].values()
+
+
+def save_visualizations(folder):
+    try:
+        target = export_visualizations(folder)
+        index = read_json(target / "visualizations.json")
+        failed = sum(item["status"] != "success" for item in index["charts"].values())
+        if failed:
+            st.warning(
+                f"Zapisano raport eksportu z {failed} nieukończonymi wykresami SVG."
             )
-            if failed:
-                st.warning(
-                    f"Zapisano raport eksportu z {failed} nieukończonymi wykresami SVG."
-                )
-                st.text(str(target))
-            else:
-                st.success(f"Zapisano pliki: {target}")
-        except (OSError, ValueError, RuntimeError):
-            st.error(
-                "Eksport nie został ukończony. Sprawdź integralność raportu i dostęp do katalogu."
-            )
+            st.text(str(target))
+        else:
+            st.success(f"Zapisano pliki: {target}")
+    except (OSError, ValueError, RuntimeError):
+        st.error(
+            "Eksport nie został ukończony. Sprawdź integralność raportu i dostęp do katalogu."
+        )
 
 
 def render_exports(report):
@@ -303,8 +364,8 @@ def render_exports(report):
 
 
 def render_research():
-    st.header("Wyniki eksperymentów")
-    st.caption("Zapisane raporty • bez uruchamiania modeli ani treningu")
+    st.subheader("Eksperymenty i wykresy")
+    st.caption("Zapisane wyniki · bez uruchamiania modeli")
     root = (project_path("reports") / "experiments").resolve()
     runs = available_experiments(root)
     if not runs:
