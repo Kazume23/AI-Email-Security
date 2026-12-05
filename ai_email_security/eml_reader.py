@@ -158,7 +158,7 @@ def read_text(subject, body, *, progress=None):
     )
 
 
-def read_eml(raw, *, progress=None):
+def read_eml(raw, *, progress=None, extract_attachment_text=True):
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_BYTES:
         raise InputError("Plik jest pusty lub przekracza limit 5 MB.")
     try:
@@ -166,7 +166,7 @@ def read_eml(raw, *, progress=None):
         if not list(msg.keys()) or msg.defects:
             raise InputError("Uszkodzony lub nieprawidłowy plik EML.")
         texts, links, attachments, link_labels = [], [], [], []
-        extractor = ExtractionBudget()
+        extractor = ExtractionBudget(enabled=extract_attachment_text)
         stack, visited = [(msg, 0)], 0
         while stack:
             part, depth = stack.pop()

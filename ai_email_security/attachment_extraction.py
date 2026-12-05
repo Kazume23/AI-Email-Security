@@ -107,7 +107,8 @@ def run_worker(kind, payload, maximum):
 
 
 class ExtractionBudget:
-    def __init__(self):
+    def __init__(self, *, enabled=True):
+        self.enabled = enabled
         self.options = SETTINGS["attachments"]
         self.attempted = 0
         self.remaining = self.options["extract_total_chars"]
@@ -122,6 +123,8 @@ class ExtractionBudget:
         return metadata
 
     def recover(self, metadata, payload):
+        if not self.enabled:
+            return result("limited", "content_extraction_disabled")
         if payload is None:
             return result("unsupported", "unavailable_content")
         if not payload:
