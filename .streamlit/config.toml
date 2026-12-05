@@ -8,28 +8,29 @@ gatherUsageStats = false
 
 [theme]
 base = "dark"
-primaryColor = "#55B7F1"
-backgroundColor = "#0E1521"
-secondaryBackgroundColor = "#1A2535"
-textColor = "#E8EDF4"
-borderColor = "#34455C"
-dataframeHeaderBackgroundColor = "#233247"
-greenColor = "#6EE7B7"
-orangeColor = "#FDBA74"
-redColor = "#FDA4AF"
-grayColor = "#A8B5C6"
+primaryColor = "#B97347"
+backgroundColor = "#101010"
+secondaryBackgroundColor = "#202020"
+textColor = "#F4F4F4"
+borderColor = "#363636"
+dataframeHeaderBackgroundColor = "#262626"
+greenColor = "#BCD8C6"
+orangeColor = "#E4A36B"
+yellowColor = "#E4A36B"
+redColor = "#D99A96"
+grayColor = "#B4B4B4"
 font = "sans serif"
 baseFontSize = 15
 baseRadius = "0.6rem"
 buttonRadius = "0.5rem"
-headingFontSizes = ["2.1rem", "1.55rem", "1.25rem", "1.1rem", "1rem", "0.9rem"]
+headingFontSizes = ["1.85rem", "1.65rem", "1.15rem", "1.05rem", "1rem", "0.9rem"]
 metricValueFontSize = "1.5rem"
-paddingTop = "1.25rem"
+paddingTop = "0.75rem"
 paddingBottom = "2rem"
 showWidgetBorder = true
 showSidebarBorder = true
 
 [theme.sidebar]
-backgroundColor = "#151F2E"
-secondaryBackgroundColor = "#233247"
-borderColor = "#34455C"
+backgroundColor = "#171717"
+secondaryBackgroundColor = "#242424"
+borderColor = "#363636"
