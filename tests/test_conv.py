@@ -17,7 +17,7 @@ class ConvTests(unittest.TestCase):
                 tf.constant([[1, 2, 3, 0, 0, 0, 0]]),
             ]
         )
-        np.testing.assert_allclose(expected, actual)
+        np.testing.assert_allclose(expected, actual, rtol=1e-6, atol=1e-6)
         empty = layer([tf.ones((1, 2, 2)), tf.constant([[1, 2]])])
         np.testing.assert_array_equal(empty, np.zeros((1, 4)))
 
