@@ -59,13 +59,11 @@ CASE_LABELS = {
     "incomplete": "Nieukończona",
     "rejected": "Odrzucona",
     "error": "Błąd",
-    "unavailable": "Niedostępny silnik",
+    "unavailable": "Niedostępny",
 }
 VERDICT_COLORS = {"safe": "green", "suspicious": "orange", "dangerous": "red"}
-EXPLANATION_PREVIEW_CHARS = 320
-RECOMMENDATION_PREVIEW_CHARS = 240
-EVIDENCE_PREVIEW_CHARS = 160
-EVIDENCE_PREVIEW_COUNT = 3
+EXPLANATION_PREVIEW_CHARS = 260
+RECOMMENDATION_PREVIEW_CHARS = 200
 
 
 def preview_text(value, limit):
@@ -74,26 +72,6 @@ def preview_text(value, limit):
         return text, False
     preview = shorten(text, width=limit, placeholder="…")
     return (preview if preview != "…" else text[: limit - 1] + "…"), True
-
-
-def preview_evidence(values, mail):
-    source = " ".join((mail or {}).get("text", "").split()).casefold()
-    selected, seen, abridged = [], set(), False
-    for value in values:
-        normalized = " ".join(value.split()).casefold()
-        if source and (
-            normalized == source or (len(source) >= 40 and source in normalized)
-        ):
-            abridged = True
-            continue
-        if normalized in seen or len(selected) >= EVIDENCE_PREVIEW_COUNT:
-            abridged = True
-            continue
-        seen.add(normalized)
-        text, clipped = preview_text(value, EVIDENCE_PREVIEW_CHARS)
-        selected.append(text)
-        abridged |= clipped
-    return selected, abridged
 
 
 def artifact_note(report):
@@ -126,26 +104,23 @@ def qwen_language_notice(analysis):
         checked[signature] = detect_language("", text)
     estimate = checked[signature]
     if estimate.get("code") == "en":
-        return "Qwen zwrócił uzasadnienie lub zalecenie po angielsku mimo instrukcji językowej. Pokazano oryginalną odpowiedź."
+        return "Qwen: odpowiedź po angielsku (oryginał)."
     if "en" in estimate.get("detected", []) and estimate.get("code") == "mixed":
-        return "Odpowiedź Qwen może zawierać angielskie fragmenty. Zachowano oryginał."
+        return "Qwen: możliwy mieszany język odpowiedzi."
     return None
 
 
 def render_completeness(status, missing=()):
     if status == "limited":
         stages = ", ".join(STAGE_LABELS.get(name, name) for name in missing)
-        st.warning(
-            "Analiza ograniczona"
-            + (f" · brak pełnego wyniku: {stages}." if stages else ".")
-        )
+        st.warning("Analiza ograniczona" + (f" · brak: {stages}." if stages else "."))
     elif status == "incomplete":
-        st.error("Analiza nieukończona — brak pełnego wyniku.")
+        st.error("Analiza nieukończona.")
     else:
-        st.caption("Analiza ukończona w dostępnym zakresie.")
+        st.caption("Pełna w dostępnym zakresie.")
 
 
-def render_verdict(report, mail, *, title, engine=None, status="completed", missing=()):
+def render_verdict(report, *, title, engine=None, status="completed", missing=()):
     result = report["analysis"]
     with st.container(border=True):
         st.caption(title)
@@ -158,41 +133,28 @@ def render_verdict(report, mail, *, title, engine=None, status="completed", miss
         explanation, clipped = preview_text(
             result["explanation"], EXPLANATION_PREVIEW_CHARS
         )
-        evidence, omitted = preview_evidence(result.get("evidence") or [], mail)
         recommendation, recommendation_clipped = preview_text(
             result["recommendation"], RECOMMENDATION_PREVIEW_CHARS
         )
-        observations, action = st.columns([2, 1], gap="medium")
-        with observations:
+        summary, action = st.columns([2, 1], gap="medium")
+        with summary:
             st.text(explanation, width="stretch")
             if engine == "qwen" or report.get("engine") == "qwen":
                 if notice := qwen_language_notice(result):
                     st.caption(notice)
             if report.get("score") is not None:
-                st.caption(
-                    f"Wynik klasyfikatora: {report['score']:.3f} (nie prawdopodobieństwo)"
-                )
-            categories = result.get("categories") or []
-            if categories:
-                st.caption(
-                    "Kategorie: "
-                    + ", ".join(CATEGORY_LABELS.get(name, name) for name in categories)
-                )
-            if evidence:
-                st.markdown("**Najważniejsze obserwacje**")
-                st.text("\n".join("• " + value for value in evidence), width="stretch")
+                st.caption(f"Wynik: {report['score']:.3f} (nie prawdopodobieństwo)")
         with action:
             st.markdown("**Zalecane działanie**")
             st.text(recommendation, width="stretch")
-            render_completeness(status, missing)
-            if result["verdict"] == "safe":
-                st.caption(
-                    "Brak wykrytych zagrożeń nie gwarantuje bezpieczeństwa wiadomości."
-                )
-        if clipped or omitted or recommendation_clipped:
-            st.caption(
-                "Skrócona prezentacja. Pełne uzasadnienie, obserwacje i zalecenie są w szczegółach wyniku."
-            )
+        render_completeness(status, missing)
+        notes = []
+        if result["verdict"] == "safe":
+            notes.append("Brak wykrycia nie gwarantuje bezpieczeństwa.")
+        if clipped or recommendation_clipped:
+            notes.append("Pełny tekst w szczegółach.")
+        if notes:
+            st.caption(" ".join(notes))
 
 
 def render_card(name, item):
@@ -200,9 +162,9 @@ def render_card(name, item):
         st.subheader(STAGE_LABELS.get(name, name))
         if item["status"] == "success":
             st.markdown(f"**{verdict_text(item['verdict'])}**")
-            st.caption(f"Ryzyko: {LABELS[item['risk']]} · {item['seconds']:.3f} s")
+            st.caption(f"Ryzyko: {LABELS[item['risk']]} · {item['seconds']:.2f} s")
             if item.get("score") is not None:
-                st.caption(f"Wynik klasyfikatora: {item['score']:.3f}")
+                st.caption(f"Wynik: {item['score']:.3f}")
             if note := artifact_note(item.get("report") or {}):
                 st.caption(note)
         else:
@@ -210,7 +172,7 @@ def render_card(name, item):
             st.markdown(
                 f":{color}[**{CASE_LABELS.get(item['status'], item['status'])}**]"
             )
-            st.caption(f"Brak werdyktu · {item['seconds']:.3f} s")
+            st.caption(f"Czas: {item['seconds']:.2f} s")
 
 
 def render_cards(results):
@@ -517,7 +479,6 @@ def render_decision(report, mail, key, details=None):
     if final["status"] == "success":
         render_verdict(
             final["report"],
-            mail,
             title=title,
             engine="qwen",
             status=report["status"],
@@ -546,7 +507,7 @@ def render_decision(report, mail, key, details=None):
 
 def render_single(report, mail, key, engine, details=None):
     diagnostics = report.get("diagnostics") or {}
-    render_verdict(report, mail, title=ENGINE_LABELS.get(engine, engine), engine=engine)
+    render_verdict(report, title=ENGINE_LABELS.get(engine, engine), engine=engine)
     download = st.container()
     with detail_container(details):
         with st.expander("Szczegółowe wyniki modeli"):

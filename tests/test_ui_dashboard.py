@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from ai_email_security.ollama_client import EngineUnavailable
-from ai_email_security.ui_results import artifact_note, preview_evidence, preview_text
+from ai_email_security.ui_results import artifact_note, preview_text
 from ai_email_security.ui_workflow import probe_engine
 from tests.test_ui import start_app
 
@@ -38,16 +38,7 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(shortened)
         self.assertLessEqual(len(preview), 100)
         self.assertTrue(preview.endswith("…"))
-        values = [
-            original,
-            "A short observation.",
-            "A short observation.",
-            "Another observation.",
-        ]
-        shown, omitted = preview_evidence(values, {"text": original})
-        self.assertTrue(omitted)
-        self.assertEqual(shown, ["A short observation.", "Another observation."])
-        self.assertEqual(values[0], original)
+        self.assertGreater(len(original), len(preview))
 
     def test_model_provenance_badges(self):
         self.assertEqual(
