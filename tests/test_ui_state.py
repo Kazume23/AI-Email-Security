@@ -11,18 +11,27 @@ class SessionStateTests(unittest.TestCase):
         state = {}
         activate_analysis(state, "user", ("user", "a"), ("eml", "abc"))
         state["report"] = {"id": "first"}
+        state["analysis-user-detail-model"] = "keras"
+        state["analysis-user-case"] = 1
         activate_analysis(state, "research", ("research", "a"), ("eml", "abc"))
         self.assertNotIn("report", state)
         state["report"] = {"id": "second"}
+        state["analysis-research-detail-model"] = "qwen"
         suspend_analysis(state)
         self.assertNotIn("report", state)
         activate_analysis(state, "user", ("user", "a"), ("eml", "abc"))
         self.assertEqual(state["report"]["id"], "first")
+        self.assertEqual(state["analysis-user-case"], 1)
+        self.assertEqual(state["analysis-user-detail-model"], "keras")
         activate_analysis(state, "user", ("user", "new-model"), ("eml", "abc"))
         self.assertNotIn("report", state)
+        self.assertNotIn("analysis-user-case", state)
+        self.assertNotIn("analysis-user-detail-model", state)
+        self.assertEqual(state["analysis-research-detail-model"], "qwen")
         activate_analysis(state, "research", ("research", "a"), ("eml", "changed"))
         self.assertNotIn("report", state)
         self.assertEqual(state.get("analysis_cache"), {})
+        self.assertNotIn("analysis-research-detail-model", state)
 
     def test_pasted_analysis_survives_view_switch_without_inference(self):
         with (
@@ -46,12 +55,29 @@ class SessionStateTests(unittest.TestCase):
             app.button(key="analyze").click().run()
             self.assertFalse(app.exception)
             original = app.session_state["report"]["analysis_id"]
+            app.selectbox(key="analysis-user-detail-model").select("keras").run()
+            app.segmented_control(key="analysis-user-detail-technical").set_value(
+                "rules"
+            ).run()
+            app.selectbox(key="analysis-user-detail-diagnostics").select("qwen").run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state["report"]["analysis_id"], original)
             app.sidebar.radio(key="workspace-view").set_value("research").run()
             app.segmented_control(key="research-tab").set_value("statistics").run()
             self.assertNotIn("report", app.session_state)
             app.sidebar.radio(key="workspace-view").set_value("user").run()
             self.assertFalse(app.exception)
             self.assertEqual(app.session_state["report"]["analysis_id"], original)
+            self.assertEqual(
+                app.selectbox(key="analysis-user-detail-model").value, "keras"
+            )
+            self.assertEqual(
+                app.segmented_control(key="analysis-user-detail-technical").value,
+                "rules",
+            )
+            self.assertEqual(
+                app.selectbox(key="analysis-user-detail-diagnostics").value, "qwen"
+            )
             self.assertEqual(
                 app.text_area(key="message-body").value, "The meeting starts tomorrow."
             )
@@ -60,6 +86,9 @@ class SessionStateTests(unittest.TestCase):
             app.text_area(key="message-body").set_value("Meeting changed.").run()
             self.assertNotIn("report", app.session_state)
             self.assertEqual(app.session_state["analysis_cache"], {})
+            self.assertNotIn("analysis-user-detail-model", app.session_state)
+            self.assertNotIn("analysis-user-detail-technical", app.session_state)
+            self.assertNotIn("analysis-user-detail-diagnostics", app.session_state)
 
     def test_uploaded_message_survives_hidden_widgets_and_can_be_removed(self):
         with patch(

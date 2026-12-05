@@ -78,7 +78,7 @@ class UITests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertTrue(app.warning)
         self.assertTrue(any("Niedostępny" in item.value for item in app.markdown))
-        app.selectbox(key="main-detail-model").select("qwen").run()
+        app.selectbox(key="analysis-research-compare-detail-model").select("qwen").run()
         self.assertTrue(app.error)
         self.assertIn("Keras", [item.value for item in app.subheader])
         self.assertTrue(app.get("download_button"))
@@ -307,10 +307,23 @@ class UITests(unittest.TestCase):
         self.assertTrue(
             any("zbiorczy" in item.proto.label for item in app.get("download_button"))
         )
-        app.selectbox(key="main-case").select(1).run()
+        app.selectbox(key="analysis-user-case").select(1).run()
         self.assertFalse(app.exception)
         self.assertTrue(app.error)
-        app.file_uploader[0].clear().run()
+        app.sidebar.radio(key="workspace-view").set_value("research").run()
+        app.segmented_control(key="research-tab").set_value("statistics").run()
+        app.sidebar.radio(key="workspace-view").set_value("user").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key="analysis-user-case").value, 1)
+        self.assertEqual(app.session_state["report"], report)
+        clear_button = next(
+            (button for button in app.button if button.key == "clear-saved-upload"),
+            None,
+        )
+        if clear_button is not None:
+            clear_button.click().run()
+        else:
+            app.file_uploader[0].clear().run()
         self.assertNotIn("report", app.session_state)
 
     def test_research_statistics_view_reads_existing_report_without_inference(self):

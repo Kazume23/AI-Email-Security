@@ -24,11 +24,21 @@ RESULT_KEYS = (
     "progress_status",
     "progress_seconds",
 )
+DETAIL_WIDGET_PREFIX = "analysis-"
 
 
 def clear_analysis(state):
     for key in RESULT_KEYS:
         state.pop(key, None)
+
+
+def clear_detail_selection(state, scope=None):
+    prefix = (
+        DETAIL_WIDGET_PREFIX if scope is None else f"{DETAIL_WIDGET_PREFIX}{scope}-"
+    )
+    for key in list(state):
+        if key.startswith(prefix) and (key.endswith("-case") or "-detail-" in key):
+            state.pop(key, None)
 
 
 def suspend_analysis(state):
@@ -47,6 +57,7 @@ def suspend_analysis(state):
 def activate_analysis(state, scope, request_key, message_key):
     if state.get("message_key") != message_key:
         clear_analysis(state)
+        clear_detail_selection(state)
         for key in (
             "analysis_cache",
             "qwen_language_checks",
@@ -60,10 +71,13 @@ def activate_analysis(state, scope, request_key, message_key):
     if state.get("active_analysis_scope") == scope:
         if state.get("request_key") != request_key:
             clear_analysis(state)
+            clear_detail_selection(state, scope)
     else:
         saved = state.setdefault("analysis_cache", {}).pop(scope, None)
         if saved and saved[0] == request_key:
             state.update(saved[1])
+        else:
+            clear_detail_selection(state, scope)
     state["active_analysis_scope"] = scope
     state["request_key"] = request_key
 

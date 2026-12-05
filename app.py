@@ -18,10 +18,12 @@ from ai_email_security.ui_results import (
 )
 from ai_email_security.ui_workflow import (
     CONFIGURED,
+    DETAIL_WIDGET_PREFIX,
     activate_analysis,
     available_bundles,
     bundle_metadata,
     clear_analysis,
+    clear_detail_selection,
     configured_bundles,
     probe_engine,
     run_batch,
@@ -296,6 +298,7 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
 
     if submitted:
         clear_analysis(st.session_state)
+        clear_detail_selection(st.session_state, scope)
         with progress_slot:
             progress = AnalysisProgress()
         try:
@@ -356,7 +359,7 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
             render_report(
                 report,
                 st.session_state.get("prepared_mail"),
-                "main",
+                f"{DETAIL_WIDGET_PREFIX}{scope}",
                 engine,
                 research=research,
                 details=details_slot,

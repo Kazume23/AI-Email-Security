@@ -624,6 +624,7 @@ def render_batch(report, prepared, key, engine, *, research, details=None):
         tuple(item["index"] for item in items),
         format_func=lambda i: f"Wiadomość {i + 1}",
         key=f"{key}-case",
+        persist_state="session",
     )
     item = next(item for item in items if item["index"] == index)
     if item["report"]:
