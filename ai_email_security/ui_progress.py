@@ -49,10 +49,11 @@ GROUPS = {
 GROUP_LABELS = {**OPERATIONS, "technical_analysis": "Analiza techniczna"}
 STATUS_PRIORITY = ("error", "unavailable", "limited", "running", "success")
 FINAL_STATES = {
-    "completed": ("Analiza zakończona", "complete"),
-    "limited": ("Analiza zakończona z ograniczeniami", "complete"),
-    "incomplete": ("Analiza nieukończona", "error"),
+    "completed": ("zakończono", "complete"),
+    "limited": ("zakończono z ograniczeniami", "complete"),
+    "incomplete": ("nie ukończono", "error"),
 }
+RECENT_STAGES = 5
 
 
 def event_label(event):
@@ -98,8 +99,28 @@ def event_rows(events):
     ]
 
 
+def compact_summary(events):
+    finished = [
+        row for row in compact_events(events) if row["Stan"] != OUTCOMES["running"]
+    ]
+    if not finished:
+        return "Oczekiwanie na zakończenie pierwszego etapu."
+    earlier = finished[:-RECENT_STAGES]
+    lines = []
+    if earlier:
+        completed = sum(row["Stan"] == OUTCOMES["success"] for row in earlier)
+        lines.append(
+            f"Wcześniejsze etapy: {completed} ukończono, {len(earlier) - completed} z innym statusem."
+        )
+    lines.extend(
+        f"• {row['Etap']} — {row['Stan']}" for row in finished[-RECENT_STAGES:]
+    )
+    return "\n".join(lines)
+
+
 def progress_label(status, seconds=None):
     label, state = FINAL_STATES[status]
+    label = f"Przebieg analizy · {label}"
     if seconds is not None:
         label += f" · {seconds:.2f} s"
     return label, state
@@ -109,14 +130,22 @@ class AnalysisProgress:
     def __init__(self):
         self.started = perf_counter()
         self.events = []
-        self.box = st.status("Rozpoczynanie analizy", expanded=True, state="running")
+        self.box = st.status(
+            "Rozpoczynanie analizy · 0.00 s", expanded=True, state="running"
+        )
         self.content = self.box.empty()
 
     def __call__(self, event):
         self.events.append(dict(event))
+        label = event_label(event)
         if event["status"] == "running":
-            self.box.update(label=event_label(event) + "…", expanded=True)
-        self.content.dataframe(compact_events(self.events), hide_index=True, height=260)
+            label += "…"
+        else:
+            label += f" — {OUTCOMES[event['status']]}"
+        self.box.update(
+            label=f"{label} · {perf_counter() - self.started:.2f} s", expanded=True
+        )
+        self.content.text(compact_summary(self.events), width="stretch")
 
     def finish(self, status):
         seconds = perf_counter() - self.started

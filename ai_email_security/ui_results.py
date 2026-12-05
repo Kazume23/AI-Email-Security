@@ -506,15 +506,11 @@ def render_comparison(report, mail, key, details=None, aggregate=None):
     render_cards(report["results"])
     agreement = report["agreement"]
     with st.container(border=True):
-        left, right = st.columns(2)
-        left.metric(
+        st.metric(
             "Zgodność werdyktów",
             "Nieustalona" if agreement is None else "Tak" if agreement else "Nie",
         )
-        right.metric("Cały przebieg", f"{report['total_seconds']:.3f} s")
-        st.caption(
-            "Porównanie nie ma wspólnego werdyktu. Wyniki liczbowe nie są prawdopodobieństwami."
-        )
+        st.caption("Bez wspólnego werdyktu.")
         render_completeness(
             report_status(report),
             tuple(
@@ -554,7 +550,6 @@ def render_decision(report, mail, key, details=None, aggregate=None):
             st.header("Brak końcowego werdyktu")
             render_completeness("incomplete")
     render_cards(report["results"])
-    st.caption(f"Cały przebieg: {report['total_seconds']:.3f} s")
     download = st.container()
     items = {final["role"]: final, **report["results"]}
     render_detail_sections(report, items, mail, key, details, aggregate)
@@ -608,7 +603,6 @@ def render_batch(report, prepared, key, engine, *, research, details=None):
         "Pozostałe",
         report["count"] - statuses.get("completed", 0) - statuses.get("limited", 0),
     )
-    st.caption(f"Cały pakiet: {report['total_seconds']:.3f} s")
     items = report["results"]
     st.dataframe(
         [

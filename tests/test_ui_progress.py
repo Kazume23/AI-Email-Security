@@ -4,6 +4,7 @@ from unittest.mock import patch
 from ai_email_security.ui_progress import (
     AnalysisProgress,
     compact_events,
+    compact_summary,
     event_rows,
     progress_label,
 )
@@ -21,9 +22,9 @@ class ProgressPresentationTests(unittest.TestCase):
         with patch("ai_email_security.ui_progress.st.status") as status:
             progress = AnalysisProgress()
             progress(event("keras", "running"))
-            status.return_value.update.assert_called_with(
-                label="Analiza Keras…", expanded=True
-            )
+            call = status.return_value.update.call_args.kwargs
+            self.assertRegex(call["label"], r"^Analiza Keras… · \d+\.\d{2} s$")
+            self.assertTrue(call["expanded"])
             progress(event("keras", "error", 0.1))
             seconds = progress.finish("incomplete")
             self.assertGreaterEqual(seconds, 0)
@@ -50,6 +51,18 @@ class ProgressPresentationTests(unittest.TestCase):
         self.assertIsNone(event_rows(events)[0]["Czas (s)"])
         self.assertEqual(event_rows(events)[-1]["Czas (s)"], 1.0)
 
+    def test_summary_is_short_and_counts_prior_non_successful_stages(self):
+        events = [
+            event("keras", "error", 0.1, case=0),
+            *[event("qwen", "success", 1.0, case=i) for i in range(8)],
+            event("report", "running"),
+        ]
+        lines = compact_summary(events).splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertIn("3 ukończono, 1 z innym statusem", lines[0])
+        self.assertIn("8 ·", lines[-1])
+        self.assertNotIn("Generowanie raportu", compact_summary(events))
+
     def test_batch_groups_and_final_duration_remain_distinct(self):
         rows = compact_events(
             [
@@ -62,5 +75,5 @@ class ProgressPresentationTests(unittest.TestCase):
         self.assertTrue(rows[1]["Etap"].startswith("2 ·"))
         self.assertEqual(
             progress_label("incomplete", 2.45),
-            ("Analiza nieukończona · 2.45 s", "error"),
+            ("Przebieg analizy · nie ukończono · 2.45 s", "error"),
         )

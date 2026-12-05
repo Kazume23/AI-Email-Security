@@ -153,7 +153,7 @@ class DashboardTests(unittest.TestCase):
             self.assertIn("• " + SAFE["evidence"][0], [item.value for item in app.text])
             status = app.status[0]
             self.assertFalse(status.proto.expanded)
-            self.assertIn("Analiza zakończona", status.label)
+            self.assertIn("Przebieg analizy · zakończono", status.label)
             self.assertGreaterEqual(app.session_state["progress_seconds"], 0)
             self.assertTrue(
                 all(item.proto.ignore_rerun for item in app.get("download_button"))
