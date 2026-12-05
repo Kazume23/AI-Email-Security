@@ -114,7 +114,7 @@ def render_engine_status(identities):
 
 def analysis_settings(research, configured, engine):
     compared = tuple(ENGINES)
-    with st.sidebar.expander("Ustawienia analizy", expanded=research):
+    with st.sidebar.expander("Ustawienia analizy"):
         if engine == "diagnostics":
             engine = st.selectbox(
                 "Silnik analizy",
@@ -265,7 +265,7 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
             disabled=not ready or (engine == "compare" and not compared),
             type="primary",
             key="analyze",
-            width="stretch",
+            width=180,
         )
     details_slot = st.container()
 

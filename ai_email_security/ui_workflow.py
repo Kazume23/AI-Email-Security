@@ -93,8 +93,9 @@ def bundle_metadata(engine, bundle_id):
     if engine == "xgboost":
         root /= "xgboost"
     try:
-        path = bundle_directory(root, bundle_id) / "metadata.json"
-        if path.stat().st_size > METADATA_BYTES:
+        directory = bundle_directory(root, bundle_id)
+        path = directory / "metadata.json"
+        if path.resolve().parent != directory or path.stat().st_size > METADATA_BYTES:
             return {}
         metadata = read_json(path)
         if metadata.get("model_id") == bundle_id:
@@ -149,7 +150,10 @@ def analysis_outcomes(report, engine, error=None):
         return
     if report.get("schema_version") == "batch-v1":
         for case in report["results"]:
-            yield from analysis_outcomes(case.get("report"), engine, case.get("error"))
+            error = case.get("error")
+            if error is not None:
+                error = {**error, "status": case["status"]}
+            yield from analysis_outcomes(case.get("report"), engine, error)
         return
     if isinstance(report.get("results"), dict):
         for item in report["results"].values():

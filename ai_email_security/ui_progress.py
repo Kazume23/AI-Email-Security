@@ -115,7 +115,7 @@ class AnalysisProgress:
     def __call__(self, event):
         self.events.append(dict(event))
         if event["status"] == "running":
-            self.box.update(label=event_label(event) + "…")
+            self.box.update(label=event_label(event) + "…", expanded=True)
         self.content.dataframe(compact_events(self.events), hide_index=True, height=260)
 
     def finish(self, status):

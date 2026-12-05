@@ -151,44 +151,47 @@ def render_verdict(report, mail, *, title, engine=None, status="completed", miss
         st.caption(title)
         verdict, risk = st.columns([3, 1])
         with verdict:
-            st.subheader(verdict_text(result["verdict"]))
+            st.header(verdict_text(result["verdict"]))
             if note := artifact_note(report):
                 st.caption(note)
         risk.metric("Ryzyko", LABELS[result["risk"]])
         explanation, clipped = preview_text(
             result["explanation"], EXPLANATION_PREVIEW_CHARS
         )
-        st.text(explanation, width="stretch")
-        if engine == "qwen" or report.get("engine") == "qwen":
-            if notice := qwen_language_notice(result):
-                st.caption(notice)
-        if report.get("score") is not None:
-            st.caption(
-                f"Wynik klasyfikatora: {report['score']:.3f} (nie prawdopodobieństwo)"
-            )
-        categories = result.get("categories") or []
-        if categories:
-            st.caption(
-                "Kategorie: "
-                + ", ".join(CATEGORY_LABELS.get(name, name) for name in categories)
-            )
         evidence, omitted = preview_evidence(result.get("evidence") or [], mail)
-        if evidence:
-            st.markdown("**Najważniejsze obserwacje**")
-            st.text("\n".join("• " + value for value in evidence), width="stretch")
         recommendation, recommendation_clipped = preview_text(
             result["recommendation"], RECOMMENDATION_PREVIEW_CHARS
         )
-        st.markdown("**Zalecane działanie**")
-        st.text(recommendation, width="stretch")
+        observations, action = st.columns([2, 1], gap="medium")
+        with observations:
+            st.text(explanation, width="stretch")
+            if engine == "qwen" or report.get("engine") == "qwen":
+                if notice := qwen_language_notice(result):
+                    st.caption(notice)
+            if report.get("score") is not None:
+                st.caption(
+                    f"Wynik klasyfikatora: {report['score']:.3f} (nie prawdopodobieństwo)"
+                )
+            categories = result.get("categories") or []
+            if categories:
+                st.caption(
+                    "Kategorie: "
+                    + ", ".join(CATEGORY_LABELS.get(name, name) for name in categories)
+                )
+            if evidence:
+                st.markdown("**Najważniejsze obserwacje**")
+                st.text("\n".join("• " + value for value in evidence), width="stretch")
+        with action:
+            st.markdown("**Zalecane działanie**")
+            st.text(recommendation, width="stretch")
+            render_completeness(status, missing)
+            if result["verdict"] == "safe":
+                st.caption(
+                    "Brak wykrytych zagrożeń nie gwarantuje bezpieczeństwa wiadomości."
+                )
         if clipped or omitted or recommendation_clipped:
             st.caption(
                 "Skrócona prezentacja. Pełne uzasadnienie, obserwacje i zalecenie są w szczegółach wyniku."
-            )
-        render_completeness(status, missing)
-        if result["verdict"] == "safe":
-            st.caption(
-                "Brak wykrytych zagrożeń nie gwarantuje bezpieczeństwa wiadomości."
             )
 
 
@@ -523,7 +526,7 @@ def render_decision(report, mail, key, details=None):
     else:
         with st.container(border=True):
             st.caption(title)
-            st.subheader("Brak końcowego werdyktu")
+            st.header("Brak końcowego werdyktu")
             render_completeness("incomplete")
     render_cards(report["results"])
     st.caption(f"Cały przebieg: {report['total_seconds']:.3f} s")

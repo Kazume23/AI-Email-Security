@@ -1,6 +1,12 @@
 import unittest
+from unittest.mock import patch
 
-from ai_email_security.ui_progress import compact_events, event_rows, progress_label
+from ai_email_security.ui_progress import (
+    AnalysisProgress,
+    compact_events,
+    event_rows,
+    progress_label,
+)
 
 
 def event(stage, status, seconds=None, case=None):
@@ -11,6 +17,21 @@ def event(stage, status, seconds=None, case=None):
 
 
 class ProgressPresentationTests(unittest.TestCase):
+    def test_running_status_remains_open_then_collapses(self):
+        with patch("ai_email_security.ui_progress.st.status") as status:
+            progress = AnalysisProgress()
+            progress(event("keras", "running"))
+            status.return_value.update.assert_called_with(
+                label="Analiza Keras…", expanded=True
+            )
+            progress(event("keras", "error", 0.1))
+            seconds = progress.finish("incomplete")
+            self.assertGreaterEqual(seconds, 0)
+            self.assertFalse(status.return_value.update.call_args.kwargs["expanded"])
+            self.assertEqual(
+                status.return_value.update.call_args.kwargs["state"], "error"
+            )
+
     def test_substeps_are_grouped_without_erasing_errors(self):
         events = [
             event("keras", "running"),
