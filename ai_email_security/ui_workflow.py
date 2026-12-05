@@ -16,6 +16,56 @@ BUNDLE_FILES = {
 }
 METADATA_BYTES = 2 * 1024 * 1024
 CONFIGURED = "@configured"
+RESULT_KEYS = (
+    "report",
+    "analysis_error",
+    "prepared_mail",
+    "progress_events",
+    "progress_status",
+    "progress_seconds",
+)
+
+
+def clear_analysis(state):
+    for key in RESULT_KEYS:
+        state.pop(key, None)
+
+
+def suspend_analysis(state):
+    scope = state.pop("active_analysis_scope", None)
+    request_key = state.pop("request_key", None)
+    if scope is not None:
+        cache = state.setdefault("analysis_cache", {})
+        saved = {key: state[key] for key in RESULT_KEYS if key in state}
+        if saved:
+            cache[scope] = (request_key, saved)
+        else:
+            cache.pop(scope, None)
+    clear_analysis(state)
+
+
+def activate_analysis(state, scope, request_key, message_key):
+    if state.get("message_key") != message_key:
+        clear_analysis(state)
+        for key in (
+            "analysis_cache",
+            "qwen_language_checks",
+            "request_key",
+            "active_analysis_scope",
+        ):
+            state.pop(key, None)
+        state["message_key"] = message_key
+    elif state.get("active_analysis_scope") != scope:
+        suspend_analysis(state)
+    if state.get("active_analysis_scope") == scope:
+        if state.get("request_key") != request_key:
+            clear_analysis(state)
+    else:
+        saved = state.setdefault("analysis_cache", {}).pop(scope, None)
+        if saved and saved[0] == request_key:
+            state.update(saved[1])
+    state["active_analysis_scope"] = scope
+    state["request_key"] = request_key
 
 
 def requested_bundle(engine):
@@ -34,6 +84,30 @@ def requested_bundle(engine):
 
 def configured_bundles():
     return {engine: requested_bundle(engine) for engine in BUNDLE_FILES}
+
+
+def bundle_metadata(engine, bundle_id):
+    if engine not in BUNDLE_FILES or not bundle_id:
+        return {}
+    root = project_path("models")
+    if engine == "xgboost":
+        root /= "xgboost"
+    try:
+        path = bundle_directory(root, bundle_id) / "metadata.json"
+        if path.stat().st_size > METADATA_BYTES:
+            return {}
+        metadata = read_json(path)
+        if metadata.get("model_id") == bundle_id:
+            return {
+                "model": bundle_id,
+                "profile": metadata.get("profile")
+                or ("historical" if engine == "keras" else None),
+                "purpose": metadata.get("purpose"),
+                "training_data_origin": metadata.get("training_data_origin"),
+            }
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return {}
 
 
 def probe_engine(engine, bundle_id=None):
@@ -62,6 +136,49 @@ def probe_engine(engine, bundle_id=None):
     except (AnalysisError, ImportError, OSError, ValueError, RuntimeError):
         return "unavailable", "Nie można wczytać artefaktu"
     return "available", "Artefakt wczytany i zweryfikowany"
+
+
+def analysis_outcomes(report, engine, error=None):
+    if report is None:
+        if (
+            error
+            and engine in ("qwen", *BUNDLE_FILES)
+            and error.get("status") in ("error", "unavailable")
+        ):
+            yield engine, None, error["status"]
+        return
+    if report.get("schema_version") == "batch-v1":
+        for case in report["results"]:
+            yield from analysis_outcomes(case.get("report"), engine, case.get("error"))
+        return
+    if isinstance(report.get("results"), dict):
+        for item in report["results"].values():
+            yield item["engine"], item.get("model"), item["status"]
+        if final := report.get("final"):
+            yield final["engine"], final.get("model"), final["status"]
+    else:
+        yield engine, report.get("model"), "success"
+
+
+def update_engine_checks(checks, identities, report, engine, error=None):
+    observed = {}
+    for name, actual, status in analysis_outcomes(report, engine, error):
+        if actual and identities.get(name) != actual:
+            continue
+        observed.setdefault(name, set()).add(status)
+    for name, statuses in observed.items():
+        if "success" in statuses:
+            state = "available"
+            description = (
+                "Odpowiedział w ostatniej analizie"
+                if len(statuses) == 1
+                else "Odpowiedział; wystąpiły też błędy"
+            )
+        elif "unavailable" in statuses:
+            state, description = "unavailable", "Niedostępny w ostatniej analizie"
+        else:
+            state, description = "unchecked", "Błąd podczas ostatniej analizy"
+        checks[name] = (identities.get(name), state, description)
 
 
 def available_bundles(engine):

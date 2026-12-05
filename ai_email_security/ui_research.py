@@ -100,6 +100,8 @@ def render_overview(report):
             "overall": "Indywidualne metryki",
             "shared_successful": "Wspólny podzbiór",
         }[value],
+        key="experiment-metric-scope",
+        persist_state="session",
     )
     records = [row for row in metric_records(report) if row["dimension"] == scope]
     st.dataframe(records, hide_index=True)
@@ -127,13 +129,19 @@ def render_overview(report):
 def render_strata(report):
     st.subheader("Grupy badawcze")
     dimension = st.selectbox(
-        "Podział danych", tuple(DIMENSIONS), format_func=DIMENSIONS.get
+        "Podział danych",
+        tuple(DIMENSIONS),
+        format_func=DIMENSIONS.get,
+        key="experiment-dimension",
+        persist_state="session",
     )
     partitions = report["summary"]["groups"][dimension]
     if not partitions:
         st.info("Brak wyników w tym podziale.")
         return
-    group = st.selectbox("Grupa", tuple(sorted(partitions)), format_func=str)
+    group = st.selectbox(
+        "Grupa", tuple(sorted(partitions)), format_func=str, key="experiment-group"
+    )
     records = [
         row
         for row in metric_records(report, grouped=True, dimension=dimension)
@@ -150,7 +158,12 @@ def render_strata(report):
 
 def render_cases(report):
     st.subheader("Wyniki poszczególnych przypadków")
-    name = st.selectbox("Konfiguracja wyników", report["names"])
+    name = st.selectbox(
+        "Konfiguracja wyników",
+        report["names"],
+        key="experiment-config",
+        persist_state="session",
+    )
     records = []
     for row in report["rows"]:
         item = row["results"][name]
@@ -186,7 +199,12 @@ def render_cases(report):
     st.dataframe(records, hide_index=True, height=360)
     cases = {row["id"]: row for row in records}
     if cases:
-        selected = st.selectbox("Szczegóły przypadku", tuple(cases))
+        selected = st.selectbox(
+            "Szczegóły przypadku",
+            tuple(cases),
+            key="experiment-case",
+            persist_state="session",
+        )
         with st.expander("Dane techniczne przypadku"):
             st.json(cases[selected], expanded=False)
 
@@ -195,7 +213,13 @@ def render_charts(folder, cached):
     charts, unavailable = cached["charts"], cached["unavailable"]
     st.subheader("Wykresy")
     if charts:
-        name = st.selectbox("Wykres", tuple(charts), format_func=CHART_TITLES.get)
+        name = st.selectbox(
+            "Wykres",
+            tuple(charts),
+            format_func=CHART_TITLES.get,
+            key="experiment-chart",
+            persist_state="session",
+        )
         value = charts[name]
         st.altair_chart(value, width="stretch")
         st.download_button(
@@ -203,6 +227,7 @@ def render_charts(folder, cached):
             value.to_json(),
             file_name=f"{name}.json",
             mime="application/json",
+            on_click="ignore",
         )
         try:
             if name not in cached["svgs"]:
@@ -212,6 +237,7 @@ def render_charts(folder, cached):
                 cached["svgs"][name],
                 file_name=f"{name}.svg",
                 mime="image/svg+xml",
+                on_click="ignore",
             )
         except Exception:
             st.warning(
@@ -258,18 +284,21 @@ def render_exports(report):
         json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False),
         file_name="summary.json",
         mime="application/json",
+        on_click="ignore",
     )
     st.download_button(
         "Pobierz metryki CSV",
         metric_csv(report),
         file_name="metrics.csv",
         mime="text/csv",
+        on_click="ignore",
     )
     st.download_button(
         "Pobierz metryki grup CSV",
         metric_csv(report, grouped=True),
         file_name="group-metrics.csv",
         mime="text/csv",
+        on_click="ignore",
     )
 
 
@@ -284,7 +313,9 @@ def render_research():
             "Brak zapisanych raportów. W PyCharm uruchom compare_models.py ze wskazanym manifestem, rodzajem zbioru i ograniczonym limitem."
         )
         return
-    selected = st.selectbox("Przebieg badawczy", runs, key="experiment-run")
+    selected = st.selectbox(
+        "Przebieg badawczy", runs, key="experiment-run", persist_state="session"
+    )
     try:
         folder = bundle_directory(root, selected)
         cached = cached_view(folder)
@@ -301,6 +332,7 @@ def render_research():
         default="overview",
         required=True,
         key="experiment-view",
+        persist_state="session",
         width="stretch",
         wrap=True,
         label_visibility="collapsed",

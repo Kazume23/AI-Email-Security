@@ -301,6 +301,7 @@ def download_json(label, report, filename, key):
         file_name=filename,
         mime="application/json",
         key=key,
+        on_click="ignore",
     )
 
 
@@ -464,7 +465,11 @@ def render_raw(report, label="Surowy raport JSON"):
         st.json(report, expanded=False)
 
 
-def render_comparison(report, mail, key):
+def detail_container(target):
+    return target if target is not None else st.container()
+
+
+def render_comparison(report, mail, key, details=None):
     st.subheader("Porównanie niezależnych modeli")
     render_cards(report["results"])
     agreement = report["agreement"]
@@ -487,18 +492,19 @@ def render_comparison(report, mail, key):
             ),
         )
     download = st.container()
-    render_summary_details(report["results"])
-    render_technical(report)
-    render_diagnostics(report["results"], mail, key)
-    render_limitations(report, report["results"].values(), comparison=True)
-    render_raw(report)
+    with detail_container(details):
+        render_summary_details(report["results"])
+        render_technical(report)
+        render_diagnostics(report["results"], mail, key)
+        render_limitations(report, report["results"].values(), comparison=True)
+        render_raw(report)
     with download:
         download_json(
             "Pobierz porównanie JSON", report, "comparison.json", f"{key}-report"
         )
 
 
-def render_decision(report, mail, key, *, research):
+def render_decision(report, mail, key, details=None):
     final = report["final"]
     title = (
         "Decyzja końcowa Qwen"
@@ -522,55 +528,63 @@ def render_decision(report, mail, key, *, research):
     render_cards(report["results"])
     st.caption(f"Cały przebieg: {report['total_seconds']:.3f} s")
     download = st.container()
-    render_summary_details(report["results"], final)
-    render_technical(report)
-    items = {**report["results"], final["role"]: final}
-    render_diagnostics(items, mail, key)
-    render_limitations(report, items.values())
-    render_raw(report)
+    with detail_container(details):
+        render_summary_details(report["results"], final)
+        render_technical(report)
+        items = {**report["results"], final["role"]: final}
+        render_diagnostics(items, mail, key)
+        render_limitations(report, items.values())
+        render_raw(report)
     with download:
         download_json(
             "Pobierz raport JSON", report, "email-report.json", f"{key}-report"
         )
 
 
-def render_single(report, mail, key, engine):
+def render_single(report, mail, key, engine, details=None):
     diagnostics = report.get("diagnostics") or {}
     render_verdict(report, mail, title=ENGINE_LABELS.get(engine, engine), engine=engine)
     download = st.container()
-    with st.expander("Szczegółowe wyniki modeli"):
-        render_identity(
-            report,
-            report.get(
-                "analysis_seconds",
-                diagnostics.get("elapsed_seconds", diagnostics.get("total_seconds")),
-            ),
+    with detail_container(details):
+        with st.expander("Szczegółowe wyniki modeli"):
+            render_identity(
+                report,
+                report.get(
+                    "analysis_seconds",
+                    diagnostics.get(
+                        "elapsed_seconds", diagnostics.get("total_seconds")
+                    ),
+                ),
+            )
+            render_result(report)
+        render_technical(report)
+        render_diagnostics(
+            {engine: {"engine": engine, "report": report, "status": "success"}},
+            mail,
+            key,
         )
-        render_result(report)
-    render_technical(report)
-    render_diagnostics(
-        {engine: {"engine": engine, "report": report, "status": "success"}}, mail, key
-    )
-    render_limitations(report)
-    render_raw(report)
+        render_limitations(report)
+        render_raw(report)
     with download:
         download_json(
             "Pobierz raport JSON", report, "email-report.json", f"{key}-report"
         )
 
 
-def render_report(report, mail, key, engine, *, research):
+def render_report(report, mail, key, engine, *, research, details=None):
     if report.get("schema_version") == "batch-v1":
-        render_batch(report, mail or {}, key, engine, research=research)
+        render_batch(
+            report, mail or {}, key, engine, research=research, details=details
+        )
     elif engine == "compare":
-        render_comparison(report, mail, key)
+        render_comparison(report, mail, key, details)
     elif engine in ("layered", "agents"):
-        render_decision(report, mail, key, research=research)
+        render_decision(report, mail, key, details)
     else:
-        render_single(report, mail, key, engine)
+        render_single(report, mail, key, engine, details)
 
 
-def render_batch(report, prepared, key, engine, *, research):
+def render_batch(report, prepared, key, engine, *, research, details=None):
     st.subheader("Wyniki pakietu wiadomości")
     statuses = report["statuses"]
     totals = st.columns(4)
@@ -612,6 +626,7 @@ def render_batch(report, prepared, key, engine, *, research):
             f"{key}-case-{index}",
             engine,
             research=research,
+            details=details,
         )
     else:
         error = item["error"]
@@ -621,4 +636,5 @@ def render_batch(report, prepared, key, engine, *, research):
     download_json(
         "Pobierz zbiorczy raport JSON", report, "batch-report.json", f"{key}-batch"
     )
-    render_raw(report, "Surowy raport pakietu JSON")
+    with detail_container(details):
+        render_raw(report, "Surowy raport pakietu JSON")

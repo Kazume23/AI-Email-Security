@@ -12,16 +12,22 @@ from ai_email_security.reputation import NOTICE
 from ai_email_security.ui_progress import AnalysisProgress, render_saved_progress
 from ai_email_security.ui_results import (
     ENGINE_LABELS,
+    artifact_note,
     render_error_diagnostics,
     render_report,
 )
 from ai_email_security.ui_workflow import (
     CONFIGURED,
+    activate_analysis,
     available_bundles,
+    bundle_metadata,
+    clear_analysis,
     configured_bundles,
     probe_engine,
     run_batch,
     run_one,
+    suspend_analysis,
+    update_engine_checks,
 )
 
 
@@ -55,18 +61,27 @@ def choose_models(engine, research, compared, configured):
         current = configured[model]
         if research:
             artifacts = available_bundles(model)
+            labels = {
+                value: f"{value} · {note}"
+                if (note := artifact_note(bundle_metadata(model, value)))
+                else value
+                for value in artifacts
+            }
             choice = st.selectbox(
                 f"Artefakt {ENGINE_LABELS[model]}",
                 [CONFIGURED, *artifacts],
-                format_func=lambda value: "Z konfiguracji"
+                format_func=lambda value, labels=labels: "Z konfiguracji"
                 if value == CONFIGURED
-                else value,
+                else labels.get(value, value),
                 key=f"bundle-{model}",
+                persist_state="session",
             )
             if choice != CONFIGURED:
                 bundles[model] = choice
         identities[model] = bundles.get(model, current)
         st.caption(f"{ENGINE_LABELS[model]}: {identities[model] or 'brak wskazania'}")
+        if note := artifact_note(bundle_metadata(model, identities[model])):
+            st.caption(note)
     return bundles, identities
 
 
@@ -92,7 +107,9 @@ def render_engine_status(identities):
             status, description = "unavailable", "Brak wskazania artefaktu"
         st.sidebar.markdown(f":{HEALTH_COLORS[status]}[●] **{ENGINE_LABELS[name]}**")
         st.sidebar.caption(description)
-    st.sidebar.caption("Sprawdzenie nie uruchamia analizy wiadomości.")
+    st.sidebar.caption(
+        "Ostatni wynik sprawdzenia lub analizy; test nie uruchamia klasyfikacji wiadomości."
+    )
 
 
 def analysis_settings(research, configured, engine):
@@ -104,6 +121,7 @@ def analysis_settings(research, configured, engine):
                 ("qwen", "keras", "xgboost"),
                 format_func=ENGINE_LABELS.get,
                 key="engine",
+                persist_state="session",
             )
         if engine == "compare":
             compared = tuple(
@@ -113,6 +131,7 @@ def analysis_settings(research, configured, engine):
                     default=list(ENGINES),
                     format_func=ENGINE_LABELS.get,
                     key="compared-engines",
+                    persist_state="session",
                 )
             )
         bundles, identities = choose_models(engine, research, compared, configured)
@@ -121,6 +140,7 @@ def analysis_settings(research, configured, engine):
             value=False,
             help=NOTICE,
             key="reputation",
+            persist_state="session",
         )
         if reputation:
             st.caption(NOTICE)
@@ -133,8 +153,60 @@ def analysis_settings(research, configured, engine):
             "Zapis diagnostyki: "
             + ("lokalny" if diagnostics.get("save_logs") is True else "wyłączony")
         )
-    render_engine_status({**configured, **identities})
     return engine, compared, bundles, identities, reputation
+
+
+def uploaded_content(kind, value):
+    if kind == "eml":
+        return value.getvalue() if value else None
+    return tuple(file.getvalue() for file in (value or ()))
+
+
+def remember_upload(kind, content):
+    limits = SETTINGS["limits"]
+    files = (content,) if kind == "eml" else content
+    if content and (
+        len(files) <= limits["batch_files"]
+        and all(0 < len(raw) <= limits["file_bytes"] for raw in files)
+        and sum(map(len, files)) <= limits["batch_bytes"]
+    ):
+        st.session_state["upload_draft"] = (kind, content)
+    else:
+        st.session_state.pop("upload_draft", None)
+
+
+def upload_changed(kind, widget_key):
+    remember_upload(kind, uploaded_content(kind, st.session_state.get(widget_key)))
+
+
+def clear_saved_upload():
+    st.session_state.pop("upload_draft", None)
+
+
+def read_upload(kind, label):
+    key = f"message-{kind}"
+    value = st.file_uploader(
+        label,
+        type=["eml"],
+        key=key,
+        accept_multiple_files=kind == "batch",
+        on_change=upload_changed,
+        args=(kind, key),
+    )
+    if value:
+        content = uploaded_content(kind, value)
+        remember_upload(kind, content)
+        return content
+    saved = st.session_state.get("upload_draft")
+    if saved and saved[0] == kind:
+        st.caption("Poprzedni wybór wiadomości zachowano w tej sesji.")
+        st.button(
+            "Usuń zachowany wybór",
+            key="clear-saved-upload",
+            on_click=clear_saved_upload,
+        )
+        return saved[1]
+    return None if kind == "eml" else ()
 
 
 def read_input():
@@ -148,12 +220,15 @@ def read_input():
         }[value],
         horizontal=True,
         key="message-kind",
+        persist_state="session",
     )
+    previous_kind = st.session_state.get("input_kind")
+    if previous_kind is not None and previous_kind != kind:
+        for key in ("upload_draft", "message-subject", "message-body"):
+            st.session_state.pop(key, None)
+    st.session_state["input_kind"] = kind
     if kind == "eml":
-        uploaded = st.file_uploader(
-            "Wiadomość e-mail (maks. 5 MB)", type=["eml"], key="message-eml"
-        )
-        content = uploaded.getvalue() if uploaded else None
+        content = read_upload(kind, "Wiadomość e-mail (maks. 5 MB)")
         fingerprint = hashlib.sha256(content).hexdigest() if content else None
         ready = bool(content)
     elif kind == "batch":
@@ -161,36 +236,20 @@ def read_input():
         st.caption(
             f"Maksymalnie {limits['batch_files']} EML, po 5 MB i łącznie {limits['batch_bytes'] // (1024 * 1024)} MB. Wiadomości analizowane są kolejno."
         )
-        files = st.file_uploader(
-            "Wiadomości e-mail",
-            type=["eml"],
-            accept_multiple_files=True,
-            key="message-batch",
-        )
-        content = tuple(uploaded.getvalue() for uploaded in files)
+        content = read_upload(kind, "Wiadomości e-mail")
         fingerprint = tuple(hashlib.sha256(raw).hexdigest() for raw in content)
         ready = bool(content)
     else:
-        subject = st.text_input("Temat", key="message-subject")
-        body = st.text_area("Treść wiadomości", height=150, key="message-body")
+        subject = st.text_input("Temat", key="message-subject", persist_state="session")
+        body = st.text_area(
+            "Treść wiadomości", height=150, key="message-body", persist_state="session"
+        )
         content = (subject, body)
         ready = bool(subject.strip() or body.strip())
         fingerprint = hashlib.sha256(
             json.dumps(content, ensure_ascii=False).encode("utf-8")
         ).hexdigest()
     return kind, content, fingerprint, ready
-
-
-def clear_results():
-    for key in (
-        "report",
-        "analysis_error",
-        "prepared_mail",
-        "progress_events",
-        "progress_status",
-        "progress_seconds",
-    ):
-        st.session_state.pop(key, None)
 
 
 def render_analysis(scope, selected_engine, configured, *, research=False):
@@ -208,7 +267,9 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
             key="analyze",
             width="stretch",
         )
+    details_slot = st.container()
 
+    message_key = (kind, fingerprint)
     request_key = (
         scope,
         engine,
@@ -217,13 +278,12 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
         tuple(identities.items()),
         compared,
         reputation,
+        MODEL,
     )
-    if st.session_state.get("request_key") != request_key:
-        clear_results()
-    st.session_state["request_key"] = request_key
+    activate_analysis(st.session_state, scope, request_key, message_key)
 
     if submitted:
-        clear_results()
+        clear_analysis(st.session_state)
         with progress_slot:
             progress = AnalysisProgress()
         try:
@@ -254,6 +314,13 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
             st.session_state["progress_events"] = progress.events
             st.session_state["progress_status"] = status
             st.session_state["progress_seconds"] = progress.finish(status)
+            update_engine_checks(
+                st.session_state.setdefault("engine_checks", {}),
+                {**configured, **identities, "qwen": MODEL},
+                st.session_state.get("report"),
+                engine,
+                st.session_state.get("analysis_error"),
+            )
     elif st.session_state.get("progress_events"):
         with progress_slot:
             render_saved_progress(
@@ -269,7 +336,8 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
                 f"Analiza nie została ukończona. {error['message']} ({error['code']})"
             )
             if research:
-                render_error_diagnostics(engine, error)
+                with details_slot:
+                    render_error_diagnostics(engine, error)
         report = st.session_state.get("report")
         if report:
             render_report(
@@ -278,7 +346,9 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
                 "main",
                 engine,
                 research=research,
+                details=details_slot,
             )
+    render_engine_status({**configured, **identities})
 
     with st.expander("Prywatność i zakres analizy"):
         st.caption(
@@ -295,8 +365,7 @@ def render_statistics(configured):
     from ai_email_security.ui_research import render_research
 
     render_engine_status(configured)
-    clear_results()
-    st.session_state.pop("request_key", None)
+    suspend_analysis(st.session_state)
     render_research()
 
 
@@ -323,6 +392,7 @@ elif mode == "research":
         default="compare",
         required=True,
         key="research-tab",
+        persist_state="session",
         label_visibility="collapsed",
         width="stretch",
         wrap=True,
