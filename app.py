@@ -43,6 +43,12 @@ RESEARCH_TABS = {
     "statistics": "Eksperymenty i wykresy",
 }
 HEALTH_COLORS = {"available": "green", "unavailable": "orange", "unchecked": "gray"}
+HEALTH_LABELS = {
+    "available": "Dostępny",
+    "unavailable": "Niedostępny",
+    "unchecked": "Nie sprawdzono",
+}
+HEALTH_NAMES = {"qwen": "Qwen", "keras": "Keras", "xgboost": "XGBoost"}
 
 
 def choose_models(engine, research, compared, configured):
@@ -85,11 +91,11 @@ def choose_models(engine, research, compared, configured):
 
 
 def render_engine_status(identities):
-    st.sidebar.subheader("Silniki analizy")
+    st.markdown("**Dostępność silników**")
     identity = {**identities, "qwen": MODEL}
     checks = st.session_state.setdefault("engine_checks", {})
-    if st.sidebar.button("Sprawdź silniki", key="check-engines", width="stretch"):
-        with st.sidebar, st.spinner("Sprawdzanie dostępności…"):
+    if st.button("Sprawdź silniki", key="check-engines", width="stretch"):
+        with st.spinner("Sprawdzanie…"):
             for name in ("qwen", "keras", "xgboost"):
                 checks[name] = (
                     identity.get(name),
@@ -104,16 +110,23 @@ def render_engine_status(identities):
             status, description = "unchecked", "Nie sprawdzono"
         else:
             status, description = "unavailable", "Brak wskazania artefaktu"
-        st.sidebar.markdown(f":{HEALTH_COLORS[status]}[●] **{ENGINE_LABELS[name]}**")
-        st.sidebar.caption(description)
-    st.sidebar.caption(
-        "Ostatni wynik sprawdzenia lub analizy; test nie uruchamia klasyfikacji wiadomości."
+        st.markdown(
+            f":{HEALTH_COLORS[status]}[●] {HEALTH_NAMES[name]} — {HEALTH_LABELS[status]}"
+        )
+        if checked and checked[0] == selected:
+            st.caption(description)
+    st.caption("Ostatni wynik sprawdzenia lub analizy.")
+
+
+def render_privacy_notice():
+    st.caption(
+        "Lokalnie. Nie uruchamiamy załączników, nie skanujemy malware ani nie odwiedzamy linków. Reputacja tylko po zgodzie. Zapis raportu po pobraniu; odporność na manipulowanie modelem nie jest gwarantowana."
     )
 
 
 def analysis_settings(research, configured, engine):
     compared = tuple(ENGINES)
-    with st.sidebar.expander("Ustawienia analizy"):
+    with st.sidebar.expander("Ustawienia"):
         if engine == "diagnostics":
             engine = st.selectbox(
                 "Silnik analizy",
@@ -146,13 +159,13 @@ def analysis_settings(research, configured, engine):
         diagnostics = SETTINGS.get("diagnostics", {})
         st.caption(
             "Diagnostyka Keras: "
-            + ("włączona" if diagnostics.get("enabled", True) else "wyłączona")
+            + ("wł." if diagnostics.get("enabled", True) else "wył.")
+            + " · zapis: "
+            + ("lokalny" if diagnostics.get("save_logs") is True else "wył.")
         )
-        st.caption(
-            "Zapis diagnostyki: "
-            + ("lokalny" if diagnostics.get("save_logs") is True else "wyłączony")
-        )
-    return engine, compared, bundles, identities, reputation
+        status_slot = st.container()
+        render_privacy_notice()
+    return engine, compared, bundles, identities, reputation, status_slot
 
 
 def uploaded_content(kind, value):
@@ -233,7 +246,7 @@ def read_input():
     elif kind == "batch":
         limits = SETTINGS["limits"]
         st.caption(
-            f"Maksymalnie {limits['batch_files']} EML, po 5 MB i łącznie {limits['batch_bytes'] // (1024 * 1024)} MB. Wiadomości analizowane są kolejno."
+            f"Do {limits['batch_files']} EML · 5 MB/plik · {limits['batch_bytes'] // (1024 * 1024)} MB łącznie."
         )
         content = read_upload(kind, "Wiadomości e-mail")
         fingerprint = tuple(hashlib.sha256(raw).hexdigest() for raw in content)
@@ -252,7 +265,7 @@ def read_input():
 
 
 def render_analysis(scope, selected_engine, configured, *, research=False):
-    engine, compared, bundles, identities, reputation = analysis_settings(
+    engine, compared, bundles, identities, reputation, status_slot = analysis_settings(
         research, configured, selected_engine
     )
     result_slot = st.container()
@@ -332,11 +345,12 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
         error = st.session_state.get("analysis_error")
         if error:
             st.error(
-                f"Analiza nie została ukończona. {error['message']} ({error['code']})"
+                error["message"]
+                if error.get("code") == "input_error"
+                else "Analiza nieukończona. Szczegóły w diagnostyce."
             )
-            if research:
-                with details_slot:
-                    render_error_diagnostics(engine, error)
+            with details_slot:
+                render_error_diagnostics(engine, error)
         report = st.session_state.get("report")
         if report:
             render_report(
@@ -347,23 +361,16 @@ def render_analysis(scope, selected_engine, configured, *, research=False):
                 research=research,
                 details=details_slot,
             )
-    render_engine_status({**configured, **identities})
-
-    with st.expander("Prywatność i zakres analizy"):
-        st.caption(
-            "Analiza lokalna. Załączników nie uruchamiamy ani nie skanujemy pod kątem malware. "
-            "Linków nie odwiedzamy. Odporność na manipulowanie instrukcjami modelu nie jest gwarantowana. "
-            "Sprawdzenie reputacji domen wymaga zgody."
-        )
-        st.caption(
-            "Raport pozostaje w bieżącej sesji; zapis pliku wymaga świadomego pobrania."
-        )
+    with status_slot:
+        render_engine_status({**configured, **identities})
 
 
 def render_experiments(configured):
     from ai_email_security.ui_research import render_research
 
-    render_engine_status(configured)
+    with st.sidebar.expander("Ustawienia"):
+        render_engine_status(configured)
+        render_privacy_notice()
     suspend_analysis(st.session_state)
     render_research()
 

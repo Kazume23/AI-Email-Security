@@ -76,6 +76,9 @@ class UITests(unittest.TestCase):
         app.session_state["report"] = report
         app.run()
         self.assertFalse(app.exception)
+        self.assertTrue(app.warning)
+        self.assertTrue(any("Niedostępny" in item.value for item in app.markdown))
+        app.selectbox(key="main-detail-model").select("qwen").run()
         self.assertTrue(app.error)
         self.assertIn("Keras", [item.value for item in app.subheader])
         self.assertTrue(app.get("download_button"))

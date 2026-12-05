@@ -138,18 +138,19 @@ class DashboardTests(unittest.TestCase):
                 any("development_only" in item.value for item in app.caption)
             )
             sections = {item.label: item.proto.expanded for item in app.expander}
-            for name in (
-                "Szczegółowe wyniki modeli",
-                "Nagłówki i nadawca",
-                "SPF, DKIM, DMARC",
-                "Linki i reputacja",
-                "Załączniki",
-                "Analiza wpływu fragmentów",
-                "Surowy raport JSON",
+            expected = {
+                "Ustawienia",
+                "Szczegóły modeli",
+                "Szczegóły analizy technicznej",
+                "Diagnostyka",
+                "Surowy JSON",
                 "Ograniczenia analizy",
-            ):
+            }
+            self.assertEqual(set(sections), expected)
+            for name in expected:
                 self.assertIn(name, sections)
                 self.assertFalse(sections[name])
+            self.assertIn("• " + SAFE["evidence"][0], [item.value for item in app.text])
             status = app.status[0]
             self.assertFalse(status.proto.expanded)
             self.assertIn("Analiza zakończona", status.label)
