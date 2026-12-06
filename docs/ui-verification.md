@@ -18,6 +18,8 @@ zwinięte w panelu bocznym.
 - Przegląd eksperymentu zawiera najważniejsze metryki; pełne metryki,
   mianowniki, przypadki, wykresy i eksporty pozostają dostępne. Raporty
   demonstracyjne są nadal wyraźnie oznaczone.
+  Konwersję pojedynczego wykresu do SVG wykonujemy wyłącznie po kliknięciu
+  Przygotuj wykres SVG; samo przeglądanie wykresów nie wykonuje eksportu.
 - Wyniki i wybór szczegółów są pamiętane osobno dla zakresu analizy
   bieżącej wiadomości. Zmiana wiadomości lub konfiguracji unieważnia
   odpowiedni wynik. Nawigacja i pobranie JSON nie uruchamiają modeli.

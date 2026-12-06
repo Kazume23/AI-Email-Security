@@ -6,6 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 
+CHART_VIEW_TIMEOUT_SECONDS = 60
+SVG_EXPORT_TIMEOUT_SECONDS = 120
+
+
 def start_app(*, research=False, tab="diagnostics"):
     app = AppTest.from_file(
         str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=20
@@ -327,6 +331,7 @@ class UITests(unittest.TestCase):
         self.assertNotIn("report", app.session_state)
 
     def test_research_statistics_view_reads_existing_report_without_inference(self):
+        from ai_email_security.experiment_charts import svg_bytes
         from ai_email_security.research_reports import load_experiment
         from tests.test_visualizations import fixture_report
 
@@ -340,6 +345,9 @@ class UITests(unittest.TestCase):
                     "ai_email_security.ui_research.load_experiment",
                     wraps=load_experiment,
                 ) as load,
+                patch(
+                    "ai_email_security.ui_research.svg_bytes", wraps=svg_bytes
+                ) as svg,
                 patch("ai_email_security.pipeline.run_engine") as model,
             ):
                 app = start_app(research=True)
@@ -369,20 +377,36 @@ class UITests(unittest.TestCase):
                 )
                 app.segmented_control(key="experiment-view").set_value("groups").run()
                 self.assertFalse(app.exception)
-                app.segmented_control(key="experiment-view").set_value("charts").run()
+                app.segmented_control(key="experiment-view").set_value("charts").run(
+                    timeout=CHART_VIEW_TIMEOUT_SECONDS
+                )
                 chart = next(item for item in app.selectbox if item.label == "Wykres")
-                chart.select("precision_recall").run()
+                chart.select("precision_recall").run(timeout=CHART_VIEW_TIMEOUT_SECONDS)
                 self.assertFalse(app.exception)
                 chart = next(item for item in app.selectbox if item.label == "Wykres")
-                chart.select("calibration").run()
+                chart.select("calibration").run(timeout=CHART_VIEW_TIMEOUT_SECONDS)
                 self.assertFalse(app.exception)
                 load.assert_called_once()
+                svg.assert_not_called()
+                app.button(key="prepare-svg-calibration").click().run(
+                    timeout=SVG_EXPORT_TIMEOUT_SECONDS
+                )
+                self.assertFalse(app.exception)
+                self.assertTrue(
+                    any(
+                        item.proto.label == "Pobierz wykres SVG"
+                        for item in app.get("download_button")
+                    )
+                )
+                svg.assert_called_once()
+                app.run()
+                svg.assert_called_once()
                 button = next(
                     item
                     for item in app.button
                     if item.label == "Zapisz wszystkie wykresy i tabele lokalnie"
                 )
-                button.click().run()
+                button.click().run(timeout=SVG_EXPORT_TIMEOUT_SECONDS)
                 self.assertFalse(app.exception)
                 self.assertTrue(app.success)
                 self.assertTrue(

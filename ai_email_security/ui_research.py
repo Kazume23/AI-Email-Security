@@ -296,19 +296,23 @@ def render_chart_downloads(name, value, cached):
         mime="application/json",
         on_click="ignore",
     )
-    try:
-        if name not in cached["svgs"]:
-            cached["svgs"][name] = svg_bytes(value)
+    if name not in cached["svgs"] and st.button(
+        "Przygotuj wykres SVG", key=f"prepare-svg-{name}"
+    ):
+        try:
+            with st.spinner("Przygotowywanie SVG…"):
+                cached["svgs"][name] = svg_bytes(value)
+        except Exception:
+            st.warning(
+                "Lokalny zapis SVG jest niedostępny; specyfikacja JSON pozostaje dostępna."
+            )
+    if name in cached["svgs"]:
         st.download_button(
             "Pobierz wykres SVG",
             cached["svgs"][name],
             file_name=f"{name}.svg",
             mime="image/svg+xml",
             on_click="ignore",
-        )
-    except Exception:
-        st.warning(
-            "Lokalny zapis SVG jest niedostępny; specyfikacja JSON pozostaje dostępna."
         )
 
 
